@@ -1,0 +1,799 @@
+# %% [markdown]
+# # CLIP Joint Fine-tuning & OOD Detection Framework
+# 
+# 1. **Joint Fine-tuning**: Fine-tune CLIP on multiple datasets simultaneously.
+# 2. **OOD Detection**: Build a Mahalanobis distance-based detector using the fine-tuned features.
+
+# %%
+import os
+import torch
+import random
+import numpy as np
+from tqdm import tqdm
+import sys
+from pathlib import Path
+import torch.nn.functional as F
+import torch.optim as optim
+from torch.optim.lr_scheduler import CosineAnnealingLR
+from torch.utils.data import DataLoader, ConcatDataset
+from sklearn.covariance import EmpiricalCovariance
+from sklearn.metrics import roc_auc_score, roc_curve, auc
+import matplotlib.pyplot as plt
+
+# 导入自定义模块 (假设这些文件在当前目录下或 python path 中)
+from utils_data import get_xtail_trainloader, get_xtail_testloader, get_transforms, Flickr8kDataset
+from models.trainer import Trainer
+from models.clip import get_clip_model
+from models.utils import feature_distillation_loss, EMASmooth, cross_modal_distillation_loss
+
+# %% [markdown]
+# ## 1. 配置与随机种子
+
+# %%
+def fix_random_seed(seed=42):
+    print(f"Setting fixed seed: {seed}")
+    random.seed(seed)
+    np.random.seed(seed)
+    os.environ['PYTHONHASHSEED'] = str(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+
+SEED = 42
+fix_random_seed(SEED)
+
+# --- 数据集划分配置 ---
+# ID: 用于联合微调 (In-Distribution)
+# OOD: 用于评估检测能力 (Out-of-Distribution)
+ID_DATASETS = ["caltech101", "flowers", "oxford_pets", "stanford_cars", "food101"]
+OOD_DATASETS = ["dtd", "eurosat", "mnist", "sun397"]
+
+print(f"ID Datasets (Training): {ID_DATASETS}")
+print(f"OOD Datasets (Evaluation): {OOD_DATASETS}")
+
+# 参数配置
+ROOT = "/home/raoxuan/projects/data/X-TAIL/"  # 请修改为实际路径
+NUM_SHOTS = 16
+BATCH_SIZE = 32
+MAX_NUM_PER_TEST_DATASET = 1000
+
+DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+ITERATIONS = 500  # 联合微调通常需要比单数据集更多的迭代次数
+LR = 5e-5         # 联合微调建议使用较小的学习率
+WEIGHT_DECAY = 3e-5
+
+# LoRA与蒸馏参数
+LORA_RANK = 4
+LORA_TYPE = "lora_nsp"
+REFERENCE_DATASET = "flickr8k" # 可设为 None 关闭蒸馏
+FD_WEIGHT = 1.0
+CD_WEIGHT = 1.0
+
+class Args:
+    def __init__(self):
+        self.dataset_sequence = ID_DATASETS + OOD_DATASETS
+        self.root = ROOT
+        self.num_shots = NUM_SHOTS
+        self.batch_size = BATCH_SIZE
+        self.max_num_per_test_dataset = MAX_NUM_PER_TEST_DATASET
+        self.seed = SEED
+        self.device = DEVICE
+        self.iterations = ITERATIONS
+        self.lr = LR
+        self.weight_decay = WEIGHT_DECAY
+        self.lora_rank = LORA_RANK
+        self.lora_type = LORA_TYPE
+        self.nsp_eps = 0.05
+        self.nsp_weight = 0.02
+        self.weight_temp = 1.0
+        self.weight_kind = "log1p"
+        self.weight_p = 1.0
+        self.reference_dataset = REFERENCE_DATASET
+        self.reference_batch_size = 32
+        self.num_workers = 4
+        self.fd_weight = FD_WEIGHT
+        self.cd_weight = CD_WEIGHT
+
+args = Args()
+
+# %% [markdown]
+# ## 2. 模型初始化与辅助函数
+
+# %%
+# 初始化 CLIP 模型 (LoRA模式)
+model, processor = get_clip_model(args, train_mode='lora')
+model.to(DEVICE)
+
+# 初始化预训练模型 (Frozen, 用于蒸馏)
+model_pretrain, _ = get_clip_model(args, train_mode="frozen")
+model_pretrain.to(DEVICE)
+
+print(f"Model loaded on {DEVICE}")
+
+def encode_text(model, text, processor, device):
+    text_inputs = processor(text=text, return_tensors="pt", padding=True, truncation=True)
+    text_inputs = {k: v.to(device) for k, v in text_inputs.items()}
+    return model.get_text_features(**text_inputs)
+
+def encode_image(model, img):
+    return model.get_image_features(img)
+
+def zeroshot_classifier(model, classnames, templates, processor, device):
+    """构建零样本分类器权重"""
+    zeroshot_weights = []
+    with torch.no_grad(): # 通常构建分类头时不需要梯度，除非Text Encoder也要大幅训练
+        for classname in classnames:
+            classname = classname.replace('_', ' ')
+            texts = [template(classname) for template in templates]
+            class_embeddings = encode_text(model, texts, processor, device)
+            class_embeddings = class_embeddings / class_embeddings.norm(dim=-1, keepdim=True)
+            class_embedding = class_embeddings.mean(dim=0)
+            class_embedding /= class_embedding.norm()
+            zeroshot_weights.append(class_embedding)
+    zeroshot_weights = torch.stack(zeroshot_weights, dim=1).to(device)
+    return zeroshot_weights
+
+def get_optimizer(params, lr, weight_decay, iterations):
+    optimizer = optim.AdamW(params, lr, weight_decay=weight_decay)
+    scheduler = CosineAnnealingLR(optimizer, T_max=iterations, eta_min=lr/10)
+    return optimizer, scheduler
+
+# %% [markdown]
+# ## 3. 参考数据集加载 (用于蒸馏)
+
+# %%
+from utils_data import MergedReferenceDataset
+
+# 简化的参考数据加载逻辑
+reference_loader = None
+if args.reference_dataset == "flickr8k":
+    try:
+        # 尝试加载 Flickr8k，路径请根据实际情况调整
+        ref_dataset_obj = Flickr8kDataset(root="/data1/open_datasets/flickr8k/") 
+        raw_ref_loader = ref_dataset_obj.return_loader(batch_size=32, shuffle=False, num_workers=4)
+        
+        # 缓存 Teacher 特征
+        cached_imgs, cached_txts, cached_t_img_feats, cached_t_txt_feats = [], [], [], []
+        with torch.no_grad():
+            for imgs, txts in tqdm(raw_ref_loader, desc="Caching Reference Data"):
+                imgs = imgs.to(DEVICE)
+                t_img_feat = encode_image(model_pretrain, imgs)
+                t_img_feat = t_img_feat / t_img_feat.norm(dim=-1, keepdim=True)
+                t_txt_feat = encode_text(model_pretrain, txts, processor, DEVICE)
+                t_txt_feat = t_txt_feat / t_txt_feat.norm(dim=-1, keepdim=True)
+                
+                cached_imgs.append(imgs.cpu())
+                cached_txts.extend(txts)
+                cached_t_img_feats.append(t_img_feat.cpu())
+                cached_t_txt_feats.append(t_txt_feat.cpu())
+        
+        merged_ref_dataset = MergedReferenceDataset(
+            torch.cat(cached_imgs), cached_txts, torch.cat(cached_t_img_feats), torch.cat(cached_t_txt_feats)
+        )
+        reference_loader = DataLoader(merged_ref_dataset, batch_size=32, shuffle=True, num_workers=4, pin_memory=True)
+        print("Reference dataset loaded and cached.")
+    except Exception as e:
+        print(f"Warning: Failed to load reference dataset ({e}). Distillation will be disabled.")
+        reference_loader = None
+
+# %% [markdown]
+# ## 4. 联合微调函数 (Joint Fine-tuning)
+# 
+# 策略：不简单的合并 Dataset，而是维护多个 DataLoader，训练循环中**随机采样**一个数据集进行训练。这解决了不同数据集 Label ID 冲突的问题。
+
+# %%
+def train_joint_model(model, model_pretrain, id_datasets_list, args, processor, ref_loader):
+    """
+    Args:
+        id_datasets_list: list of dataset names
+    """
+    print(f"\n=== Starting Joint Fine-tuning on {len(id_datasets_list)} datasets ===")
+    
+    # 1. 准备所有数据集的 Loader 和 Class Names
+    train_loaders = []
+    dataset_class_names = []
+    
+    # 获取通用的 transform (假设第一个数据集的transform适用于所有)
+    train_transform, _ = get_transforms(id_datasets_list[0])
+    
+    for d_name in id_datasets_list:
+        # 注意：这里我们只取 train_loader 和 class_names
+        tr_loader, _, _, c_names = get_xtail_trainloader(
+            root=args.root, dataset_name=d_name, 
+            transform_train=train_transform, transform_test=None, # 训练时不需测试集
+            num_shots=args.num_shots, batch_size=args.batch_size
+        )
+        train_loaders.append(tr_loader)
+        dataset_class_names.append(c_names)
+    
+    # 将 Loaders 转为迭代器
+    train_iters = [iter(l) for l in train_loaders]
+    
+    # 2. 预计算每个数据集的 Zero-shot Classifier Weights
+    #    (如果 Text Encoder 被冻结，这是高效的；如果 Text Encoder 微调，则需放入循环)
+    print("Pre-computing classifier weights...")
+    templates = [lambda x: f"a photo of a {x}."]
+    dataset_classifiers = []
+    for c_names in dataset_class_names:
+        w = zeroshot_classifier(model, c_names, templates, processor, args.device)
+        dataset_classifiers.append(w) # 这里的 w 在 graph 中，如果 text encoder 参与训练，应detach或重算
+        # 简单起见，假设主要微调 Vision LoRA，Text Encoder 变化不大或冻结
+
+    # 3. 优化器
+    optimizer, scheduler = get_optimizer(
+        model.vision_model.get_params(), args.lr, args.weight_decay, args.iterations
+    )
+    
+    logit_scale = model.logit_scale.detach()
+    ema_loss = EMASmooth(0.95)
+    
+    # 参考数据迭代器
+    ref_iter = iter(ref_loader) if ref_loader else None
+
+    # 4. 训练循环
+    model.train()
+    for i in range(args.iterations):
+        # A. 随机选择一个数据集
+        ds_idx = np.random.randint(len(id_datasets_list))
+        
+        # B. 获取该数据集的一个 Batch
+        try:
+            images, labels = next(train_iters[ds_idx])
+        except StopIteration:
+            train_iters[ds_idx] = iter(train_loaders[ds_idx])
+            images, labels = next(train_iters[ds_idx])
+            
+        images = images.to(args.device, non_blocking=True)
+        labels = labels.to(args.device, non_blocking=True)
+        
+        # C. 获取对应的分类头
+        # 如果 Text Encoder 是训练的，建议这里重新计算 zeroshot_classifier
+        # 为了演示 LoRA 主要作用于 Vision，我们使用预计算的（如果 Text Encoder 冻结）
+        # 或者为了严谨，我们重新计算（开销较大但准确）:
+        # current_classifier = zeroshot_classifier(model, dataset_class_names[ds_idx], templates, processor, args.device)
+        # 这里使用预计算的张量:
+        current_classifier = dataset_classifiers[ds_idx]
+
+        # D. 前向传播
+        img_feats = encode_image(model, images)
+        img_feats = img_feats / img_feats.norm(dim=-1, keepdim=True)
+        
+        logits = logit_scale.exp() * (img_feats @ current_classifier)
+        ce_loss = F.cross_entropy(logits, labels, label_smoothing=0.1)
+        
+        loss = ce_loss
+        
+        # E. 蒸馏 (可选)
+        if ref_iter is not None:
+            try:
+                r_imgs, _, t_img_f, t_txt_f = next(ref_iter)
+            except StopIteration:
+                ref_iter = iter(ref_loader)
+                r_imgs, _, t_img_f, t_txt_f = next(ref_iter)
+            
+            r_imgs = r_imgs.to(args.device)
+            t_img_f = t_img_f.to(args.device)
+            t_txt_f = t_txt_f.to(args.device)
+            
+            s_img_f = encode_image(model, r_imgs)
+            s_img_f = s_img_f / s_img_f.norm(dim=-1, keepdim=True)
+            
+            l_fd = feature_distillation_loss(t_img_f, s_img_f)
+            l_cd = cross_modal_distillation_loss(logit_scale, s_img_f, t_txt_f, t_img_f, t_txt_f, 2.0)
+            
+            loss += args.fd_weight * l_fd + args.cd_weight * l_cd
+
+        # F. 反向传播
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+        scheduler.step()
+        
+        ema_loss.update(loss.item())
+        
+        if (i + 1) % 50 == 0:
+            print(f"Iter {i+1}/{args.iterations} | DS: {id_datasets_list[ds_idx]} | Loss: {ema_loss.get():.4f}")
+
+    return model
+
+# --- 执行联合微调 ---
+model = train_joint_model(model, model_pretrain, ID_DATASETS, args, processor, reference_loader)
+print("Joint Fine-tuning Completed.")
+
+# %% [markdown]
+# ## 5. OOD 检测模块 (Mahalanobis Distance)
+# 
+# 设计思路：
+# 1. **Fit**: 提取所有 ID 训练数据的特征，计算每个 Class 的均值 $\mu_c$ 和共享协方差矩阵 $\Sigma$ 的逆 (Precision Matrix)。
+# 2. **Score**: 给定测试图片特征 $x$，计算 $\min_c (x - \mu_c)^T \Sigma^{-1} (x - \mu_c)$。距离越大，越可能是 OOD。
+
+# %%
+class MahalanobisOODDetector:
+    def __init__(self, model):
+        self.model = model
+        self.class_means = None       # Shape: (C, D)
+        self.class_precisions = None  # Shape: (C, D, D) - 每个类一个精度矩阵
+        self.fitted = False
+    
+    @torch.no_grad()
+    def fit(self, dataset_names, args, alpha=0.2):
+        """
+        Args:
+            alpha: 类特定协方差的权重。0.1 表示 10% class-specific, 90% shared.
+        """
+        print(f"\nFitting Interpolated Detector (Alpha={alpha})...")
+        self.model.eval()
+        
+        all_feats = []
+        all_labels = []
+        
+        # 1. 提取所有 ID 特征
+        transform, _ = get_transforms(dataset_names[0])
+        label_offset = 0
+        
+        for d_name in dataset_names:
+            tr_loader, _, _, c_names = get_xtail_trainloader(
+                root=args.root, dataset_name=d_name, 
+                transform_train=transform, transform_test=None,
+                num_shots=args.num_shots, batch_size=32
+            )
+            
+            for imgs, lbls in tqdm(tr_loader, desc=f"Extracting {d_name}", leave=False):
+                imgs = imgs.to(args.device)
+                feats = encode_image(self.model, imgs)
+                feats = feats / feats.norm(dim=-1, keepdim=True)
+                all_feats.append(feats.cpu())
+                all_labels.append(lbls.cpu() + label_offset)
+            
+            label_offset += len(c_names)
+            
+        all_feats = torch.cat(all_feats).numpy()
+        all_labels = torch.cat(all_labels).numpy()
+        
+        unique_classes = np.unique(all_labels)
+        num_classes = len(unique_classes)
+        feat_dim = all_feats.shape[1]
+        
+        print(f"Total ID samples: {len(all_labels)}, Classes: {num_classes}, Dim: {feat_dim}")
+        
+        # 2. 计算均值和 Shared Covariance
+        means = []
+        centered_data = [] # 用于计算 shared covariance
+        class_indices = {} # 缓存每个类的索引
+        
+        for c in unique_classes:
+            idx = (all_labels == c)
+            class_indices[c] = idx
+            data_c = all_feats[idx]
+            
+            mu = np.mean(data_c, axis=0)
+            means.append(mu)
+            centered_data.append(data_c - mu)
+            
+        means = np.array(means) # (C, D)
+        centered_data = np.concatenate(centered_data, axis=0)
+        
+        # 计算全局共享协方差 (Shared Covariance)
+        # rowvar=False 表示每列是一个特征
+        sigma_shared = np.cov(centered_data, rowvar=False) 
+        
+        # 3. 计算插值后的精度矩阵
+        precisions = []
+        
+        # 加上微小的扰动保证数值稳定性 (Regularization)
+        reg_epsilon = 1e-6 * np.eye(feat_dim)
+        
+        for i, c in enumerate(tqdm(unique_classes, desc="Calculating Covariances")):
+            # 类特定协方差
+            data_c = all_feats[class_indices[c]]
+            # 注意：如果 shot 数很少 (如16)，data_c 的协方差矩阵是秩亏的 (Rank Deficient)
+            # 但只要 sigma_shared 是满秩的，加权和通常可逆
+            sigma_c = np.cov(data_c, rowvar=False)
+            
+            # 插值
+            sigma_interpolated = alpha * sigma_c + (1 - alpha) * sigma_shared
+            
+            # 求逆得到精度矩阵
+            try:
+                prec = np.linalg.inv(sigma_interpolated + reg_epsilon)
+            except np.linalg.LinAlgError:
+                # 如果仍然奇异，回退到伪逆
+                prec = np.linalg.pinv(sigma_interpolated)
+                
+            precisions.append(prec)
+            
+        self.class_means = torch.from_numpy(means).float().to(args.device)          # (C, D)
+        self.class_precisions = torch.from_numpy(np.array(precisions)).float().to(args.device) # (C, D, D)
+        self.fitted = True
+        print("Detector Fitted.")
+
+    @torch.no_grad()
+    def predict_score(self, loader, device):
+        """
+        计算 Mahalanobis 距离。
+        由于每个类有不同的 Precision Matrix，计算稍微复杂一点。
+        Distance_c = (x - mu_c)^T * P_c * (x - mu_c)
+        """
+        if not self.fitted:
+            raise ValueError("Detector not fitted yet!")
+            
+        self.model.eval()
+        scores = []
+        
+        # 为了防止显存溢出，我们分批处理，不需要在这里把 precision matrix 移来移去
+        # self.class_precisions 已经在 GPU 上了
+        
+        for imgs, _ in tqdm(loader, desc="Scoring", leave=False):
+            imgs = imgs.to(device)
+            feats = encode_image(self.model, imgs)
+            feats = feats / feats.norm(dim=-1, keepdim=True) # (B, D)
+            
+            B, D = feats.shape
+            C = self.class_means.shape[0]
+            
+            # 扩展维度以进行广播
+            # feats: (B, 1, D)
+            # means: (1, C, D)
+            # diff:  (B, C, D) 表示每个样本到每个中心的差向量
+            diff = feats.unsqueeze(1) - self.class_means.unsqueeze(0)
+            
+            # 计算 Mahalanobis 距离
+            # 公式: sum( (diff @ P) * diff, dim=-1 )
+            # 
+            # 步骤 1: diff @ P
+            # diff: (B, C, D)
+            # precisions: (C, D, D) - 注意这里没有 batch 维，但我们需要对每个 C 使用对应的 DxD
+            # 我们可以使用 einsum: 'bcd,cde->bce'
+            # b: batch, c: class, d: dim1, e: dim2
+            
+            temp = torch.einsum('bcd,cde->bce', diff, self.class_precisions) # (B, C, D)
+            
+            # 步骤 2: temp * diff 并求和
+            # (B, C, D) * (B, C, D) -> sum last dim -> (B, C)
+            dists = (temp * diff).sum(dim=-1)
+            
+            # 步骤 3: 取最小距离作为该样本的分数
+            # OOD 分数越高越异常，所以直接取 min distance 即可
+            min_dists, _ = dists.min(dim=1)
+            
+            scores.extend(min_dists.cpu().numpy())
+            
+        return np.array(scores)
+    
+# %% [markdown]
+# ## 6. 基于Classifier模块的OOD检测器
+
+# %%
+# 首先创建GaussianStatistics类（因为compensator模块不存在）
+class GaussianStatistics:
+    """高斯统计信息类，用于存储类别的均值和协方差"""
+    def __init__(self, mean, cov, L=None):
+        self.mean = mean  # [D]
+        self.cov = cov    # [D, D]
+        self.L = L if L is not None else torch.linalg.cholesky(cov + 1e-6 * torch.eye(cov.shape[0]))  # [D, D]
+
+# 创建基于LDA分类器的OOD检测器
+class ClassifierBasedOODDetector:
+    """
+    基于分类器的OOD检测器基类
+    """
+    def __init__(self, model, classifier_type="lda", **kwargs):
+        self.model = model
+        self.classifier_type = classifier_type
+        self.kwargs = kwargs
+        self.classifier = None
+        self.fitted = False
+        
+    @torch.no_grad()
+    def fit(self, dataset_names, args):
+        print(f"\nFitting {self.classifier_type.upper()} OOD Detector...")
+        self.model.eval()
+        
+        all_feats = []
+        all_labels = []
+        
+        # 提取 ID 特征
+        transform, _ = get_transforms(dataset_names[0])
+        label_offset = 0
+        
+        for d_name in dataset_names:
+            tr_loader, _, _, c_names = get_xtail_trainloader(
+                root=args.root, dataset_name=d_name,
+                transform_train=transform, transform_test=None,
+                num_shots=args.num_shots, batch_size=32
+            )
+            
+            for imgs, lbls in tqdm(tr_loader, desc=f"Extracting {d_name}", leave=False):
+                imgs = imgs.to(args.device)
+                feats = encode_image(self.model, imgs)
+                feats = feats / feats.norm(dim=-1, keepdim=True)
+                all_feats.append(feats.cpu())
+                all_labels.append(lbls.cpu() + label_offset)
+            
+            label_offset += len(c_names)
+            
+        all_feats = torch.cat(all_feats, dim=0)  # [N, D]
+        all_labels = torch.cat(all_labels, dim=0)  # [N]
+        
+        print(f"Total samples: {len(all_labels)}, Feature dim: {all_feats.shape[1]}")
+        
+        # 构建高斯统计字典
+        unique_labels = torch.unique(all_labels)
+        stats_dict = {}
+        
+        for label in unique_labels:
+            mask = (all_labels == label)
+            feats_c = all_feats[mask]
+            mean_c = feats_c.mean(dim=0)
+            cov_c = torch.cov(feats_c.T)
+            stats_dict[int(label)] = GaussianStatistics(mean_c, cov_c)
+        
+        # 根据分类器类型构建分类器
+        if self.classifier_type == "lda":
+            from classifier.da_classifier_builder import LDAClassifierBuilder
+            reg_alpha = self.kwargs.get('reg_alpha', 0.4)
+            builder = LDAClassifierBuilder(reg_alpha=reg_alpha, device=args.device)
+            self.classifier = builder.build(stats_dict)
+        elif self.classifier_type == "ls":
+            from classifier.ls_classifier_builder import LeastSquaresClassifierBuilder
+            # 创建cached_Z
+            feature_dim = all_feats.shape[1]
+            cached_Z = torch.randn(50000, feature_dim)
+            reg_lambda = self.kwargs.get('reg_lambda', 1e-3)
+            builder = LeastSquaresClassifierBuilder(cached_Z=cached_Z, reg_lambda=reg_lambda, device=args.device)
+            self.classifier = builder.build(stats_dict)
+        elif self.classifier_type == "sgd":
+            from classifier.sgd_classifier_builder import SGDClassifierBuilder
+            max_steps = self.kwargs.get('max_steps', 5000)
+            builder = SGDClassifierBuilder(device=args.device, max_steps=max_steps)
+            self.classifier = builder.build(stats_dict)
+        else:
+            raise ValueError(f"Unsupported classifier type: {self.classifier_type}")
+        
+        self.fitted = True
+        print(f"{self.classifier_type.upper()} OOD Detector Fitted.")
+    
+    @torch.no_grad()
+    def predict_score(self, loader, device):
+        """
+        返回 OOD 分数。
+        
+        策略：使用 1 - Max_Probability
+        (概率越低 -> 越不确定 -> 越可能是 OOD -> 分数越高)
+        """
+        if not self.fitted:
+            raise ValueError("Detector not fitted yet!")
+            
+        self.model.eval()
+        self.classifier.eval()
+        scores = []
+        
+        for imgs, _ in tqdm(loader, desc=f"Scoring {self.classifier_type}", leave=False):
+            imgs = imgs.to(device)
+            feats = encode_image(self.model, imgs)
+            feats = feats / feats.norm(dim=-1, keepdim=True)
+            
+            # 获取预测概率
+            logits = self.classifier(feats)
+            probs = torch.nn.functional.softmax(logits, dim=1)
+            
+            # 取最大概率
+            max_probs = probs.max(dim=1)[0]
+            
+            # 转换为 OOD 分数 (越大越 OOD)
+            batch_scores = (1.0 - max_probs).cpu().numpy()
+            scores.extend(batch_scores)
+            
+        return np.array(scores)
+
+# 保留原有的LDA_OODDetector（基于sklearn的实现）
+from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
+
+class LDA_OODDetector:
+    def __init__(self, model):
+        self.model = model
+        self.lda = None
+        self.fitted = False
+    
+    @torch.no_grad()
+    def fit(self, dataset_names, args):
+        print(f"\nFitting LDA Detector...")
+        self.model.eval()
+        
+        all_feats = []
+        all_labels = []
+        
+        # 提取 ID 特征
+        transform, _ = get_transforms(dataset_names[0])
+        label_offset = 0
+        
+        for d_name in dataset_names:
+            tr_loader, _, _, c_names = get_xtail_trainloader(
+                root=args.root, dataset_name=d_name, 
+                transform_train=transform, transform_test=None,
+                num_shots=args.num_shots, batch_size=32
+            )
+            
+            for imgs, lbls in tqdm(tr_loader, desc=f"Extracting {d_name}", leave=False):
+                imgs = imgs.to(args.device)
+                feats = encode_image(self.model, imgs)
+                feats = feats / feats.norm(dim=-1, keepdim=True)
+                all_feats.append(feats.cpu().numpy())
+                all_labels.append(lbls.cpu().numpy() + label_offset)
+            
+            label_offset += len(c_names)
+            
+        all_feats = np.concatenate(all_feats, axis=0)
+        all_labels = np.concatenate(all_labels, axis=0)
+        
+        print(f"Training LDA on {len(all_labels)} samples, {all_feats.shape[1]} dims...")
+        
+        # 初始化并训练 sklearn 的 LDA
+        # solver='lsqr' 支持高维数据，shrinkage='auto' 有助于处理小样本问题
+        self.lda = LinearDiscriminantAnalysis(solver='lsqr', shrinkage='auto')
+        self.lda.fit(all_feats, all_labels)
+        
+        self.fitted = True
+        print("LDA Detector Fitted.")
+
+    @torch.no_grad()
+    def predict_score(self, loader, device):
+        """
+        返回 OOD 分数。
+        
+        策略：使用 1 - Max_Posterior_Probability
+        (概率越低 -> 越不确定 -> 越可能是 OOD -> 分数越高)
+        """
+        if not self.fitted:
+            raise ValueError("LDA not fitted yet!")
+            
+        self.model.eval()
+        scores = []
+        
+        for imgs, _ in tqdm(loader, desc="Scoring LDA", leave=False):
+            imgs = imgs.to(device)
+            feats = encode_image(self.model, imgs)
+            feats = feats / feats.norm(dim=-1, keepdim=True)
+            feats_np = feats.cpu().numpy()
+            
+            # 获取预测概率 (Batch, Num_Classes)
+            probs = self.lda.predict_proba(feats_np)
+            
+            # 取最大概率
+            max_probs = np.max(probs, axis=1)
+            
+            # 转换为 OOD 分数 (越大越 OOD)
+            batch_scores = 1.0 - max_probs
+            
+            scores.extend(batch_scores)
+            
+        return np.array(scores)
+
+# %% [markdown]
+# ## 20. (修改) 执行对比评估：Mahalanobis vs LDA
+
+# %%
+# --- 1. 训练两个检测器 ---
+# Method A: Mahalanobis
+maha_detector = MahalanobisOODDetector(model)
+maha_detector.fit(ID_DATASETS, args, alpha=0.3)
+
+# Method B: LDA
+lda_detector = LDA_OODDetector(model)
+lda_detector.fit(ID_DATASETS, args)
+
+_, test_transform = get_transforms(ID_DATASETS[0])
+
+# --- 2. 准备数据容器 ---
+results = {
+    "Mahalanobis": {"id_scores": [], "ood_scores": {}, "auroc": {}},
+    "LDA":         {"id_scores": [], "ood_scores": {}, "auroc": {}}
+}
+
+# --- 3. 计算 ID 分数 ---
+print("\n=== Calculating ID Scores ===")
+for d_name in ID_DATASETS:
+    _, _, te_loader, _ = get_xtail_trainloader(
+        root=args.root, dataset_name=d_name, 
+        transform_train=None, transform_test=test_transform,
+        num_shots=args.num_shots, batch_size=32
+    )
+    
+    # Run Mahalanobis
+    s_maha = maha_detector.predict_score(te_loader, args.device)
+    results["Mahalanobis"]["id_scores"].append(s_maha)
+    
+    # Run LDA
+    s_lda = lda_detector.predict_score(te_loader, args.device)
+    results["LDA"]["id_scores"].append(s_lda)
+
+# Concat ID scores
+for method in results:
+    results[method]["id_scores"] = np.concatenate(results[method]["id_scores"])
+
+# --- 4. 计算 OOD 分数并评估 ---
+print("\n=== Evaluating OOD Datasets ===")
+print(f"{'Dataset':<15} | {'Maha AUROC':<12} | {'LDA AUROC':<12}")
+print("-" * 45)
+
+for d_name in OOD_DATASETS:
+    _, _, te_loader, _ = get_xtail_trainloader(
+        root=args.root, dataset_name=d_name, 
+        transform_train=None, transform_test=test_transform,
+        num_shots=16, batch_size=32
+    )
+    
+    for method, detector in zip(["Mahalanobis", "LDA"], [maha_detector, lda_detector]):
+        # Predict
+        ood_s = detector.predict_score(te_loader, args.device)
+        results[method]["ood_scores"][d_name] = ood_s
+        
+        # Calculate AUROC
+        id_s = results[method]["id_scores"]
+        y_true = np.concatenate([np.zeros(len(id_s)), np.ones(len(ood_s))])
+        y_scores = np.concatenate([id_s, ood_s])
+        
+        auroc = roc_auc_score(y_true, y_scores)
+        results[method]["auroc"][d_name] = auroc
+
+    # Print Comparison Row
+    print(f"{d_name:<15} | {results['Mahalanobis']['auroc'][d_name]*100:.2f}%       | {results['LDA']['auroc'][d_name]*100:.2f}%")
+
+# --- 5. Global Metrics & Visualization ---
+print("-" * 45)
+global_aurocs = {}
+
+for method in results:
+    all_ood = np.concatenate(list(results[method]["ood_scores"].values()))
+    id_s = results[method]["id_scores"]
+    y_true = np.concatenate([np.zeros(len(id_s)), np.ones(len(all_ood))])
+    y_scores = np.concatenate([id_s, all_ood])
+    global_aurocs[method] = roc_auc_score(y_true, y_scores)
+
+print(f"{'Global Avg':<15} | {global_aurocs['Mahalanobis']*100:.2f}%       | {global_aurocs['LDA']*100:.2f}%")
+print("=" * 45)
+
+# --- Visualization ---
+import matplotlib.pyplot as plt
+
+plt.figure(figsize=(14, 6))
+
+# Plot 1: Bar Chart Comparison
+plt.subplot(1, 2, 1)
+x = np.arange(len(OOD_DATASETS) + 1)
+width = 0.35
+
+maha_vals = [results["Mahalanobis"]["auroc"][d] * 100 for d in OOD_DATASETS] + [global_aurocs["Mahalanobis"] * 100]
+lda_vals = [results["LDA"]["auroc"][d] * 100 for d in OOD_DATASETS] + [global_aurocs["LDA"] * 100]
+labels = OOD_DATASETS + ["Global"]
+
+plt.bar(x - width/2, maha_vals, width, label='Mahalanobis', color='royalblue')
+plt.bar(x + width/2, lda_vals, width, label='LDA Prob', color='orange')
+plt.ylabel('AUROC (%)')
+plt.title('OOD Detection Performance Comparison')
+plt.xticks(x, labels)
+plt.ylim(50, 100)
+plt.legend()
+plt.grid(axis='y', alpha=0.3)
+
+# Plot 2: ROC Curves (Global)
+plt.subplot(1, 2, 2)
+for method, color in zip(["Mahalanobis", "LDA"], ['royalblue', 'orange']):
+    all_ood = np.concatenate(list(results[method]["ood_scores"].values()))
+    id_s = results[method]["id_scores"]
+    y_true = np.concatenate([np.zeros(len(id_s)), np.ones(len(all_ood))])
+    y_scores = np.concatenate([id_s, all_ood])
+    
+    fpr, tpr, _ = roc_curve(y_true, y_scores)
+    plt.plot(fpr, tpr, label=f'{method} (AUC = {global_aurocs[method]:.4f})', color=color, linewidth=2)
+
+plt.plot([0, 1], [0, 1], 'k--', linestyle='--')
+plt.xlabel('False Positive Rate')
+plt.ylabel('True Positive Rate')
+plt.title('ROC Curve (Global)')
+plt.legend(loc='lower right')
+plt.grid(True, alpha=0.3)
+
+plt.tight_layout()
+plt.show()
+# %%

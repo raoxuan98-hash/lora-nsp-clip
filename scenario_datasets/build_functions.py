@@ -1,5 +1,5 @@
 import torch
-
+import random
 from .utils import CustomConcatDataset, DatasetWrapper
 from .oxford_pets import OxfordPets
 from .eurosat import EuroSAT
@@ -28,6 +28,7 @@ dataset_list = {
 
 
 def build_cur_task_data_loader(root, dataset_name, transform_train, transform_test, num_shots, batch_size, num_workers):
+    print(dataset_name)
     dataset = dataset_list[dataset_name](root, num_shots)
     train_set = dataset.train_x
     test_set = dataset.test
@@ -60,14 +61,22 @@ def build_cur_task_data_loader(root, dataset_name, transform_train, transform_te
     return train_loader, train_loader4updating, test_loader, classnames
 
 
-def build_TAIL_testloader(root, dataset_sequence, transform_test, batch_size, num_workers):
+def build_TAIL_testloader(root, dataset_sequence, transform_test, batch_size, num_workers, max_num_per_dataset=None):
     TAIL_testset_list = []
     merged_classnames = []
     indices = []
     offset = 0
     for dataset_name in dataset_sequence:
         dataset = dataset_list[dataset_name](root, -1)
-        TAIL_testset_list.append(dataset.test)
+        test_set = dataset.test
+        
+        # 如果指定了最大样本数，则对测试集进行采样
+        if max_num_per_dataset is not None and len(test_set) > max_num_per_dataset:
+            sampled_indices = random.sample(range(len(test_set)), max_num_per_dataset)
+            test_set = [test_set[i] for i in sampled_indices]
+            print(f"从数据集 {dataset_name} 的测试集中随机采样了 {max_num_per_dataset} 个样本（原始样本数：{len(dataset.test)}）")
+        
+        TAIL_testset_list.append(test_set)
         merged_classnames += dataset.classnames
         indices.append(offset)
         offset += len(dataset.classnames)
