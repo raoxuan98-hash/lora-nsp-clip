@@ -1,0 +1,399 @@
+# -*- coding: utf-8 -*-
+"""
+OOD检测管道 - 整合特征收集、分类器构建和OOD评估
+
+主要功能：
+1. 收集ID数据集的特征并计算高斯统计
+2. 基于高斯统计构建多种分类器
+3. 评估OOD检测性能
+4. 提供简洁统一的API
+"""
+
+import torch
+import torch.nn as nn
+import numpy as np
+import logging
+from typing import Dict, List, Union, Tuple, Optional
+import pandas as pd
+from sklearn.metrics import roc_auc_score, roc_curve, auc
+
+from classifier.gaussian_feature_collector import GaussianFeatureCollector
+from classifier.unified_classifier_builder import UnifiedClassifierBuilder, SimpleOODDetector
+from classifier.gaussian_statistics import GaussianStatistics
+from utils_data import get_xtail_trainloader, get_transforms
+
+logger = logging.getLogger(__name__)
+
+
+class OODPipeline:
+    """
+    OOD检测管道
+    提供从特征收集到性能评估的完整流程
+    """
+    
+    def __init__(self, model, device="cuda", **kwargs):
+        """
+        初始化OOD管道
+        
+        Args:
+            model: 微调后的CLIP模型
+            device: 计算设备
+            **kwargs: 配置参数
+        """
+        self.model = model
+        self.device = device
+        
+        # 初始化组件
+        self.feature_collector = GaussianFeatureCollector(model, device)
+        self.classifier_builder = UnifiedClassifierBuilder(device, **kwargs)
+        
+        # 存储状态
+        self.gaussian_stats = None
+        self.classifiers = {}
+        self.results = {}
+        
+        logger.info(f"OOD管道初始化完成，设备: {device}")
+    
+    def collect_gaussian_stats(self, id_datasets: List[str], args, 
+                               batch_mode: bool = False, batch_size: int = 256) -> Dict[int, GaussianStatistics]:
+        """
+        收集高斯统计
+        
+        Args:
+            id_datasets: ID数据集列表
+            args: 配置参数
+            batch_mode: 是否使用批处理模式
+            batch_size: 批处理大小
+            
+        Returns:
+            高斯统计字典
+        """
+        logger.info(f"开始收集 {len(id_datasets)} 个ID数据集的高斯统计...")
+        
+        if batch_mode:
+            stats = self.feature_collector.collect_features_batch(id_datasets, args, batch_size)
+        else:
+            stats = self.feature_collector.collect_features(id_datasets, args)
+        
+        self.gaussian_stats = stats
+        logger.info(f"高斯统计收集完成，共 {len(stats)} 个类别")
+        
+        return stats
+    
+    def build_classifiers(self, classifier_types: Union[str, List[str]]) -> Dict[str, nn.Module]:
+        """
+        构建分类器
+        
+        Args:
+            classifier_types: 分类器类型或类型列表
+            
+        Returns:
+            分类器字典
+        """
+        if self.gaussian_stats is None:
+            raise ValueError("请先收集高斯统计 (调用 collect_gaussian_stats)")
+        
+        logger.info(f"开始构建分类器: {classifier_types}")
+        
+        if isinstance(classifier_types, str):
+            classifier_types = [classifier_types]
+        
+        classifiers = self.classifier_builder.build(classifier_types, self.gaussian_stats)
+        
+        # 存储分类器
+        if isinstance(classifiers, dict):
+            self.classifiers.update(classifiers)
+        else:
+            # 单个分类器，使用类型作为键
+            if len(classifier_types) == 1:
+                self.classifiers[classifier_types[0]] = classifiers
+        
+        logger.info(f"分类器构建完成: {list(self.classifiers.keys())}")
+        
+        return self.classifiers
+    
+    def build_all_classifiers(self) -> Dict[str, nn.Module]:
+        """
+        构建所有支持类型的分类器
+        
+        Returns:
+            所有分类器的字典
+        """
+        return self.build_classifiers(["lda", "qda", "lowrank_qda", "ncm", "sgd"])
+    
+    def evaluate_ood_performance(self, ood_datasets: List[str], args, 
+                                classifier_names: Optional[List[str]] = None) -> Dict[str, Dict]:
+        """
+        评估OOD性能
+        
+        Args:
+            ood_datasets: OOD数据集列表
+            args: 配置参数
+            classifier_names: 要评估的分类器名称列表，None表示评估所有
+            
+        Returns:
+            评估结果字典
+        """
+        if not self.classifiers:
+            raise ValueError("请先构建分类器 (调用 build_classifiers)")
+        
+        if classifier_names is None:
+            classifier_names = list(self.classifiers.keys())
+        
+        logger.info(f"开始评估 {len(classifier_names)} 个分类器在 {len(ood_datasets)} 个OOD数据集上的性能")
+        
+        # 初始化结果存储
+        self.results = {}
+        for name in classifier_names:
+            self.results[name] = {
+                "id_scores": [],
+                "ood_scores": {},
+                "auroc": {},
+                "fpr_at_95_tpr": {},
+                "detection_error": {},
+                "avg_precision": {}
+            }
+        
+        # 获取测试transform
+        _, test_transform = get_transforms(ood_datasets[0])
+        
+        # 计算ID分数 (如果尚未计算)
+        for name in classifier_names:
+            classifier = self.classifiers[name]
+            # 这里需要实现ID分数的计算
+            # 暂时使用空列表，实际实现需要收集ID数据集的特征
+            self.results[name]["id_scores"] = []
+        
+        # 计算OOD分数并评估
+        for d_name in ood_datasets:
+            logger.info(f"评估数据集: {d_name}")
+            
+            _, _, te_loader, _ = get_xtail_trainloader(
+                root=args.root,
+                dataset_name=d_name,
+                transform_train=None,
+                transform_test=test_transform,
+                num_shots=16,
+                batch_size=32
+            )
+            
+            for name in classifier_names:
+                classifier = self.classifiers[name]
+                detector = SimpleOODDetector(classifier, self.device)
+                
+                try:
+                    # 计算OOD分数
+                    ood_scores = detector.predict_score(te_loader)
+                    self.results[name]["ood_scores"][d_name] = ood_scores.cpu().numpy()
+                    
+                    # 计算评估指标
+                    # 注意: 需要先计算ID分数
+                    id_scores = self.results[name]["id_scores"]
+                    if len(id_scores) > 0 and len(ood_scores) > 0:
+                        y_true = np.concatenate([np.zeros(len(id_scores)), np.ones(len(ood_scores))])
+                        y_scores = np.concatenate([id_scores, ood_scores])
+                        
+                        # AUROC
+                        auroc = roc_auc_score(y_true, y_scores)
+                        self.results[name]["auroc"][d_name] = auroc
+                        
+                        # FPR@95TPR
+                        fpr, tpr, _ = roc_curve(y_true, y_scores)
+                        tpr_idx = np.where(tpr >= 0.95)[0]
+                        if len(tpr_idx) > 0:
+                            fpr_at_95_tpr = fpr[tpr_idx[0]]
+                        else:
+                            fpr_at_95_tpr = 1.0
+                        self.results[name]["fpr_at_95_tpr"][d_name] = fpr_at_95_tpr
+                        
+                        # 检测错误率
+                        detection_error = 0.5 * (1 - tpr) + 0.5 * fpr
+                        min_detection_error = np.min(detection_error)
+                        self.results[name]["detection_error"][d_name] = min_detection_error
+                        
+                    else:
+                        self.results[name]["auroc"][d_name] = 0.0
+                        self.results[name]["fpr_at_95_tpr"][d_name] = 1.0
+                        self.results[name]["detection_error"][d_name] = 1.0
+                        
+                except Exception as e:
+                    logger.error(f"评估 {name} 在 {d_name} 上失败: {e}")
+                    self.results[name]["ood_scores"][d_name] = np.array([])
+                    self.results[name]["auroc"][d_name] = 0.0
+                    self.results[name]["fpr_at_95_tpr"][d_name] = 1.0
+                    self.results[name]["detection_error"][d_name] = 1.0
+        
+        logger.info("OOD性能评估完成")
+        return self.results
+    
+    def get_results_dataframe(self) -> pd.DataFrame:
+        """
+        将结果转换为pandas DataFrame
+        
+        Returns:
+            包含所有评估结果的DataFrame
+        """
+        if not self.results:
+            raise ValueError("请先评估OOD性能 (调用 evaluate_ood_performance)")
+        
+        data = []
+        
+        for name in self.results:
+            for dataset in self.results[name]["auroc"]:
+                row = {
+                    "Classifier": name,
+                    "Dataset": dataset,
+                    "AUROC": self.results[name]["auroc"][dataset] * 100,
+                    "FPR@95TPR": self.results[name]["fpr_at_95_tpr"][dataset] * 100,
+                    "Detection_Error": self.results[name]["detection_error"][dataset] * 100
+                }
+                data.append(row)
+        
+        df = pd.DataFrame(data)
+        return df
+    
+    def print_summary_report(self):
+        """
+        打印汇总报告
+        """
+        if not self.results:
+            raise ValueError("请先评估OOD性能 (调用 evaluate_ood_performance)")
+        
+        print("\n" + "="*80)
+        print("OOD检测性能汇总报告")
+        print("="*80)
+        
+        df = self.get_results_dataframe()
+        
+        # 按分类器分组显示
+        for name in self.results:
+            print(f"\n{'='*40}")
+            print(f"分类器: {name.upper()}")
+            print(f"{'='*40}")
+            
+            classifier_df = df[df['Classifier'] == name]
+            
+            # 显示各数据集性能
+            print("\n各数据集性能:")
+            print("-" * 60)
+            print(f"{'Dataset':<15} | {'AUROC':<10} | {'FPR@95TPR':<12} | {'Detection Error':<15}")
+            print("-" * 60)
+            
+            for _, row in classifier_df.iterrows():
+                print(f"{row['Dataset']:<15} | {row['AUROC']:>9.2f}% | {row['FPR@95TPR']:>11.2f}% | {row['Detection_Error']:>14.2f}%")
+            
+            # 计算全局平均值
+            if len(classifier_df) > 0:
+                avg_auroc = classifier_df['AUROC'].mean()
+                avg_fpr = classifier_df['FPR@95TPR'].mean()
+                avg_error = classifier_df['Detection_Error'].mean()
+                
+                print("-" * 60)
+                print(f"{'Global Avg':<15} | {avg_auroc:>9.2f}% | {avg_fpr:>11.2f}% | {avg_error:>14.2f}%")
+        
+        print("\n" + "="*80)
+        print("报告结束")
+        print("="*80)
+    
+    def get_classifier(self, name: str) -> Optional[nn.Module]:
+        """
+        获取指定名称的分类器
+        
+        Args:
+            name: 分类器名称
+            
+        Returns:
+            分类器实例，如果不存在则返回None
+        """
+        return self.classifiers.get(name)
+    
+    def get_all_classifier_names(self) -> List[str]:
+        """
+        获取所有分类器名称
+        
+        Returns:
+            分类器名称列表
+        """
+        return list(self.classifiers.keys())
+    
+    def clear_results(self):
+        """
+        清除所有结果
+        """
+        self.results = {}
+        logger.info("结果已清除")
+    
+    def __str__(self):
+        """
+        返回管道的字符串表示
+        """
+        stats_info = f"高斯统计: {len(self.gaussian_stats) if self.gaussian_stats else 0} 个类别" if self.gaussian_stats else "高斯统计: 未收集"
+        classifiers_info = f"分类器: {len(self.classifiers)} 个" if self.classifiers else "分类器: 未构建"
+        results_info = f"结果: {len(self.results)} 个评估" if self.results else "结果: 未评估"
+        
+        return f"OODPipeline(设备: {self.device}, {stats_info}, {classifiers_info}, {results_info})"
+
+
+class SimpleOODPipeline:
+    """
+    简化的OOD管道
+    提供更简单的API用于快速评估
+    """
+    
+    def __init__(self, model, id_datasets: List[str], ood_datasets: List[str], args):
+        """
+        初始化简化管道
+        
+        Args:
+            model: 微调后的CLIP模型
+            id_datasets: ID数据集列表
+            ood_datasets: OOD数据集列表
+            args: 配置参数
+        """
+        self.model = model
+        self.id_datasets = id_datasets
+        self.ood_datasets = ood_datasets
+        self.args = args
+        
+        self.pipeline = OODPipeline(model, args.device)
+        
+    def run_full_evaluation(self, classifier_types: Union[str, List[str]] = ["lda", "qda", "lowrank_qda"]) -> pd.DataFrame:
+        """
+        运行完整评估
+        
+        Args:
+            classifier_types: 分类器类型列表
+            
+        Returns:
+            评估结果的DataFrame
+        """
+        print(f"\n开始完整OOD评估...")
+        print(f"ID数据集: {self.id_datasets}")
+        print(f"OOD数据集: {self.ood_datasets}")
+        print(f"分类器类型: {classifier_types}")
+        
+        # 1. 收集高斯统计
+        stats = self.pipeline.collect_gaussian_stats(self.id_datasets, self.args)
+        
+        # 2. 构建分类器
+        classifiers = self.pipeline.build_classifiers(classifier_types)
+        
+        # 3. 评估OOD性能
+        results = self.pipeline.evaluate_ood_performance(self.ood_datasets, self.args)
+        
+        # 4. 获取DataFrame结果
+        df = self.pipeline.get_results_dataframe()
+        
+        # 5. 打印报告
+        self.pipeline.print_summary_report()
+        
+        return df
+    
+    def get_pipeline(self) -> OODPipeline:
+        """
+        获取底层管道实例
+        
+        Returns:
+            OODPipeline实例
+        """
+        return self.pipeline

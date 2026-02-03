@@ -393,8 +393,9 @@ class DatasetWrapper(Dataset):
 
         if self.transform is not None:
             img = self.transform(img0)
-
-        return img, item.label
+            return img, item.label
+        else:
+            return img0, item.label
 
 
 class CustomConcatDataset(Dataset):

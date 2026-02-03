@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+完整OOD检测pipeline启动脚本 - 支持模型微调
+
+这个脚本展示了如何使用增强版的OODPipeline：
+1. 可选的模型微调（参考demo_ood.py中的联合微调方法）
+2. 使用新管道系统进行OOD检测
+3. 评估和可视化结果
+"""
+
+import argparse
+import os
+import sys
+from pathlib import Path
+
+# 添加当前目录到路径
+sys.path.insert(0, str(Path(__file__).parent))
+
+
+def parse_args():
+    """解析命令行参数"""
+    parser = argparse.ArgumentParser(description="完整OOD检测pipeline（支持模型微调）")
+    
+    # 数据集配置
+    parser.add_argument("--data_root", type=str, 
+                       default="/home/raoxuan/projects/data/X-TAIL/",
+                       help="数据集根目录路径")
+    
+    # ID/OOD数据集
+    parser.add_argument("--id_datasets", type=str, nargs='+',
+                       default=["caltech101", "flowers", "oxford_pets"],
+                       help="In-Distribution数据集列表")
+    parser.add_argument("--ood_datasets", type=str, nargs='+',
+                       default=["dtd", "eurosat", "mnist"],
+                       help="Out-of-Distribution数据集列表")
+    
+    # 训练参数
+    parser.add_argument("--num_shots", type=int, default=16,
+                       help="少样本学习中的shot数量")
+    parser.add_argument("--batch_size", type=int, default=32,
+                       help="批处理大小")
+    
+    # 微调参数
+    parser.add_argument("--enable_finetuning", action="store_true", default=True,
+                       help="是否启用模型微调功能")
+    parser.add_argument("--finetune_iterations", type=int, default=500,
+                       help="微调迭代次数")
+    parser.add_argument("--finetune_lr", type=float, default=1e-4,
+                       help="微调学习率")
+    parser.add_argument("--finetune_weight_decay", type=float, default=3e-5,
+                       help="微调权重衰减")
+    parser.add_argument("--finetune_lora_rank", type=int, default=4,
+                       help="LoRA秩")
+    
+    # OOD评估参数
+    parser.add_argument("--classifier_types", type=str, nargs='+',
+                       default=["lda", "qda", "lowrank_qda"],
+                       help="要评估的分类器类型")
+    parser.add_argument("--device", type=str, default="cuda",
+                       help="计算设备")
+    
+    return parser.parse_args()
+
+
+def main(args):
+    """主函数"""
+    import logging
+    
+    # 设置日志
+    logging.basicConfig(
+        level=logging.INFO,
+        format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+    )
+    logger = logging.getLogger(__name__)
+    
+    print("\n" + "="*80)
+    print("完整OOD检测Pipeline - 支持模型微调")
+    print("="*80)
+    
+    # 检查参数
+    print("\n配置参数:")
+    print(f"  数据根目录: {args.data_root}")
+    print(f"  ID数据集: {args.id_datasets}")
+    print(f"  OOD数据集: {args.ood_datasets}")
+    print(f"  少样本数量: {args.num_shots}")
+    print(f"  批处理大小: {args.batch_size}")
+    print(f"  计算设备: {args.device}")
+    print(f"  启用微调: {'是' if args.enable_finetuning else '否'}")
+    
+    if args.enable_finetuning:
+        print(f"  微调参数:")
+        print(f"    迭代次数: {args.finetune_iterations}")
+        print(f"    学习率: {args.finetune_lr}")
+        print(f"    权重衰减: {args.finetune_weight_decay}")
+        print(f"    LoRA秩: {args.finetune_lora_rank}")
+    
+    print(f"  分类器类型: {args.classifier_types}")
+    print("="*80 + "\n")
+    
+    # 创建参数对象
+    class Args:
+        def __init__(self):
+            self.root = args.data_root
+            self.num_shots = args.num_shots
+            self.batch_size = args.batch_size
+            self.device = args.device
+    
+    args_config = Args()
+    
+    # 导入必要的模块
+    from classifier.ood_pipeline import OODPipeline, SimpleOODPipeline
+    
+    # 方式1: 使用完整的OODPipeline（更灵活）
+    print("\n" + "="*80)
+    print("方式1: 使用完整的OODPipeline（更灵活）")
+    print("="*80 + "\n")
+    
+    # 创建微调参数
+    finetune_kwargs = {}
+    if args.enable_finetuning:
+        finetune_kwargs = {
+            'iterations': args.finetune_iterations,
+            'lr': args.finetune_lr,
+            'weight_decay': args.finetune_weight_decay,
+            'lora_rank': args.finetune_lora_rank,
+            'seed': 42
+        }
+    
+    # 创建管道实例（如果不提供模型，会自动创建）
+    pipeline = OODPipeline(
+        model=None,  # 让管道自动创建模型
+        device=args.device,
+        enable_finetuning=args.enable_finetuning,
+        finetune_kwargs=finetune_kwargs
+    )
+    
+    # 运行完整工作流程
+    try:
+        results = pipeline.run_complete_workflow(
+            id_datasets=args.id_datasets,
+            ood_datasets=args.ood_datasets,
+            args=args_config,
+            classifier_types=args.classifier_types,
+            finetune=args.enable_finetuning
+        )
+        
+        print("\n" + "="*80)
+        print("工作流程完成！")
+        print("="*80 + "\n")
+        
+    except Exception as e:
+        logger.error(f"工作流程执行失败: {e}")
+        raise
+    
+    # 获取微调后的模型，用于后续评估
+    finetuned_model = pipeline.model
+    
+    # 方式2: 使用SimpleOODPipeline（更简单）
+    print("\n" + "="*80)
+    print("方式2: 使用SimpleOODPipeline（更简单）")
+    print("="*80 + "\n")
+    
+    # 创建简化管道
+    # 注意：直接传递微调后的模型，避免创建新的未微调模型
+    simple_pipeline = SimpleOODPipeline(
+        model=finetuned_model,  # 传递微调后的模型
+        id_datasets=args.id_datasets,
+        ood_datasets=args.ood_datasets,
+        args=args_config,
+        enable_finetuning=False,  # 模型已经微调，不需要再次微调
+        finetune_kwargs=None
+    )
+    
+    # 运行完整评估
+    try:
+        df = simple_pipeline.run_full_evaluation(
+            classifier_types=args.classifier_types,
+            finetune=False  # 不需要再次微调
+        )
+        
+        print("\n" + "="*80)
+        print("完整评估完成！")
+        print("="*80 + "\n")
+        
+        # 显示DataFrame结果
+        print("评估结果DataFrame:")
+        print(df.head())
+        
+    except Exception as e:
+        logger.error(f"评估执行失败: {e}")
+        raise
+    
+    print("\n" + "="*80)
+    print("完成!")
+    print("="*80)
+    
+    print("\n使用说明:")
+    print("1. 如需启用模型微调，添加 --enable_finetuning 参数")
+    print("2. 可以调整微调参数以获得更好的性能")
+    print("3. 可以指定不同的ID/OOD数据集进行实验")
+    print("="*80)
+
+
+if __name__ == "__main__":
+    # 解析命令行参数
+    command_line_args = parse_args()
+    
+    # 开始执行
+    main(command_line_args)

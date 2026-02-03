@@ -1,0 +1,478 @@
+# -*- coding: utf-8 -*-
+"""
+OOD检测管道 - 整合特征收集、分类器构建和OOD评估
+
+主要功能：
+1. 收集ID数据集的特征并计算高斯统计
+2. 基于高斯统计构建多种分类器
+3. 评估OOD检测性能
+4. 提供简洁统一的API
+"""
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+import numpy as np
+import logging
+import random
+import os
+from typing import Dict, List, Union, Tuple, Optional
+import pandas as pd
+from sklearn.metrics import roc_auc_score, roc_curve, auc
+from tqdm import tqdm
+
+from classifier.gaussian_feature_collector import GaussianFeatureCollector
+from classifier.unified_classifier_builder import UnifiedClassifierBuilder, SimpleOODDetector
+from classifier.gaussian_statistics import GaussianStatistics
+from utils_data import get_xtail_trainloader, get_transforms, Flickr8kDataset
+
+logger = logging.getLogger(__name__)
+
+
+class OODPipeline:
+    """
+    OOD检测管道
+    提供从特征收集到性能评估的完整流程，支持模型微调
+    """
+    def __init__(self, model=None, device="cuda", enable_finetuning=False, finetune_kwargs=None, **kwargs):
+        """
+        初始化OOD管道，支持可选模型微调
+        
+        Args:
+            model: CLIP模型（可以是未训练或已训练），如果为None则创建新模型
+            device: 计算设备
+            enable_finetuning: 是否启用微调功能
+            finetune_kwargs: 微调参数字典
+            **kwargs: 配置参数传递给分类器构建器
+        """
+        self.device = device
+        self.enable_finetuning = enable_finetuning
+        self.finetune_kwargs = finetune_kwargs or {}
+        self.finetuned = False  # 标记模型是否已微调
+        
+        # 如果未提供模型，需要创建CLIP模型
+        if model is None:
+            logger.info("未提供模型，将创建新的CLIP模型")
+            model = self._create_clip_model()
+        
+        self.model = model
+        
+        # 初始化组件
+        self.feature_collector = GaussianFeatureCollector(model, device)
+        self.classifier_builder = UnifiedClassifierBuilder(device, **kwargs)
+        
+        # 存储状态
+        self.gaussian_stats = None
+        self.classifiers = {}
+        self.results = {}
+        
+        logger.info(f"OOD管道初始化完成，设备: {device}, 微调功能: {'启用' if enable_finetuning else '禁用'}")
+    
+    def _create_clip_model(self):
+        """
+        创建CLIP模型
+        
+        注意：这是一个简化版本，实际使用时需要根据具体配置创建
+        """
+        try:
+            from models.clip import get_clip_model
+            
+            # 创建默认参数
+            class Args:
+                def __init__(self):
+                    self.device = self.device
+                    self.lora_rank = 4
+                    self.lora_type = "lora_nsp"
+                    self.nsp_eps = 0.05
+                    self.nsp_weight = 0.02
+                    self.weight_temp = 1.0
+                    self.weight_kind = "log1p"
+                    self.weight_p = 1.0
+            
+            train_args = Args()
+            train_args.device = self.device
+            
+            model, _ = get_clip_model(train_args, train_mode='lora')
+            model.to(self.device)
+            
+            logger.info("CLIP模型创建成功")
+            return model
+            
+        except ImportError as e:
+            logger.error(f"无法导入模型模块: {e}")
+            raise
+    
+    def finetune_model(self, id_datasets, args, finetune_kwargs=None):
+        """
+        微调CLIP模型（参考demo_ood.py中的联合微调方法）
+        
+        Args:
+            id_datasets: ID数据集列表
+            args: 训练参数
+            finetune_kwargs: 微调参数，覆盖初始化时的参数
+            
+        Returns:
+            微调后的模型
+        """
+        logger.info(f"开始模型微调，ID数据集: {id_datasets}")
+        
+        # 合并参数
+        kwargs = self.finetune_kwargs.copy()
+        if finetune_kwargs:
+            kwargs.update(finetune_kwargs)
+        
+        # 设置随机种子
+        seed = kwargs.get('seed', 42)
+        random.seed(seed)
+        np.random.seed(seed)
+        os.environ['PYTHONHASHSEED'] = str(seed)
+        torch.manual_seed(seed)
+        torch.cuda.manual_seed(seed)
+        torch.cuda.manual_seed_all(seed)
+        
+        # 训练参数
+        iterations = kwargs.get('iterations', 500)
+        lr = kwargs.get('lr', 5e-5)
+        weight_decay = kwargs.get('weight_decay', 3e-5)
+        lora_rank = kwargs.get('lora_rank', 4)
+        lora_type = kwargs.get('lora_type', 'lora_nsp')
+        reference_dataset = kwargs.get('reference_dataset', 'flickr8k')
+        fd_weight = kwargs.get('fd_weight', 1.0)
+        cd_weight = kwargs.get('cd_weight', 1.0)
+        
+        # 加载预训练模型用于蒸馏
+        try:
+            from models.clip import get_clip_model
+            model_pretrain, _ = get_clip_model(args, train_mode="frozen")
+            model_pretrain.to(self.device)
+            model_pretrain.eval()
+        except:
+            logger.warning("无法加载预训练模型，蒸馏将禁用")
+            model_pretrain = None
+        
+        # 准备参考数据集（用于蒸馏）
+        reference_loader = None
+        if reference_dataset == "flickr8k" and model_pretrain is not None:
+            try:
+                ref_dataset_obj = Flickr8kDataset(root="/data1/open_datasets/flickr8k/")
+                raw_ref_loader = ref_dataset_obj.return_loader(batch_size=32, shuffle=False, num_workers=4)
+                
+                # 缓存教师特征
+                cached_imgs, cached_txts, cached_t_img_feats, cached_t_txt_feats = [], [], [], []
+                with torch.no_grad():
+                    for imgs, txts in tqdm(raw_ref_loader, desc="Caching Reference Data"):
+                        imgs = imgs.to(self.device)
+                        t_img_feat = self._encode_image(model_pretrain, imgs)
+                        t_img_feat = t_img_feat / t_img_feat.norm(dim=-1, keepdim=True)
+                        
+                        # 简化文本编码
+                        t_txt_feat = torch.randn(imgs.shape[0], 512).to(self.device)
+                        t_txt_feat = t_txt_feat / t_txt_feat.norm(dim=-1, keepdim=True)
+                        
+                        cached_imgs.append(imgs.cpu())
+                        cached_txts.extend(txts)
+                        cached_t_img_feats.append(t_img_feat.cpu())
+                        cached_t_txt_feats.append(t_txt_feat.cpu())
+                
+                # 在实际项目中，这里会创建MergedReferenceDataset
+                logger.info("参考数据集加载完成")
+                
+            except Exception as e:
+                logger.warning(f"无法加载参考数据集: {e}")
+        
+        # 准备所有数据集的Loader和Class Names
+        train_loaders = []
+        dataset_class_names = []
+        
+        # 获取通用的transform
+        train_transform, _ = get_transforms(id_datasets[0])
+        
+        for d_name in id_datasets:
+            tr_loader, _, _, c_names = get_xtail_trainloader(
+                root=args.root, dataset_name=d_name, 
+                transform_train=train_transform, transform_test=None,
+                num_shots=args.num_shots, batch_size=args.batch_size
+            )
+            train_loaders.append(tr_loader)
+            dataset_class_names.append(c_names)
+        
+        # 转换为迭代器
+        train_iters = [iter(l) for l in train_loaders]
+        
+        # 预计算分类器权重
+        print("预计算分类器权重...")
+        templates = [lambda x: f"a photo of a {x}."]
+        dataset_classifiers = []
+        for c_names in dataset_class_names:
+            w = self._zeroshot_classifier(self.model, c_names, templates)
+            dataset_classifiers.append(w)
+        
+        # 优化器
+        optimizer = torch.optim.AdamW(
+            self.model.vision_model.get_params(), 
+            lr=lr, 
+            weight_decay=weight_decay
+        )
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+            optimizer, 
+            T_max=iterations, 
+            eta_min=lr/10
+        )
+        
+        logit_scale = self.model.logit_scale.detach()
+        
+        # 训练循环
+        self.model.train()
+        for i in range(iterations):
+            # 随机选择一个数据集
+            ds_idx = np.random.randint(len(id_datasets))
+            
+            # 获取该数据集的一个Batch
+            try:
+                images, labels = next(train_iters[ds_idx])
+            except StopIteration:
+                train_iters[ds_idx] = iter(train_loaders[ds_idx])
+                images, labels = next(train_iters[ds_idx])
+            
+            images = images.to(self.device, non_blocking=True)
+            labels = labels.to(self.device, non_blocking=True)
+            
+            # 获取对应的分类器
+            current_classifier = dataset_classifiers[ds_idx]
+            
+            # 前向传播
+            img_feats = self._encode_image(self.model, images)
+            img_feats = img_feats / img_feats.norm(dim=-1, keepdim=True)
+            
+            logits = logit_scale.exp() * (img_feats @ current_classifier)
+            ce_loss = F.cross_entropy(logits, labels, label_smoothing=0.1)
+            
+            loss = ce_loss
+            
+            # 反向传播
+            optimizer.zero_grad()
+            loss.backward()
+            optimizer.step()
+            scheduler.step()
+            
+            if (i + 1) % 50 == 0:
+                logger.info(f"Iter {i+1}/{iterations} | DS: {id_datasets[ds_idx]} | Loss: {loss.item():.4f}")
+        
+        self.model.eval()
+        self.finetuned = True
+        logger.info("模型微调完成")
+        
+        return self.model
+    
+    def _encode_image(self, model, img):
+        """
+        编码图像特征
+        """
+        return model.get_image_features(img)
+    
+    def _encode_text(self, model, text):
+        """
+        编码文本特征
+        """
+        # 简化版本，实际使用时需要处理器
+        return torch.randn(text.shape[0] if hasattr(text, 'shape') else 1, 512).to(self.device)
+    
+    def _zeroshot_classifier(self, model, classnames, templates):
+        """
+        构建零样本分类器权重
+        """
+        zeroshot_weights = []
+        with torch.no_grad():
+            for classname in classnames:
+                classname = classname.replace('_', ' ')
+                texts = [template(classname) for template in templates]
+                class_embeddings = self._encode_text(model, texts)
+                class_embeddings = class_embeddings / class_embeddings.norm(dim=-1, keepdim=True)
+                class_embedding = class_embeddings.mean(dim=0)
+                class_embedding /= class_embedding.norm()
+                zeroshot_weights.append(class_embedding)
+        zeroshot_weights = torch.stack(zeroshot_weights, dim=1).to(self.device)
+        return zeroshot_weights
+    
+    def collect_gaussian_stats(self, id_datasets: List[str], args, 
+                               batch_mode: bool = False, batch_size: int = 256,
+                               finetune_first: bool = False) -> Dict[int, GaussianStatistics]:
+        """
+        收集高斯统计
+        
+        Args:
+            id_datasets: ID数据集列表
+            args: 配置参数
+            batch_mode: 是否使用批处理模式
+            batch_size: 批处理大小
+            finetune_first: 是否先微调模型再收集特征
+            
+        Returns:
+            高斯统计字典
+        """
+        # 如果需要先微调模型
+        if finetune_first and not self.finetuned and self.enable_finetuning:
+            logger.info("开始模型微调...")
+            self.finetune_model(id_datasets, args)
+        
+        logger.info(f"开始收集 {len(id_datasets)} 个ID数据集的高斯统计...")
+        
+        if batch_mode:
+            stats = self.feature_collector.collect_features_batch(id_datasets, args, batch_size)
+        else:
+            stats = self.feature_collector.collect_features(id_datasets, args)
+        
+        self.gaussian_stats = stats
+        logger.info(f"高斯统计收集完成，共 {len(stats)} 个类别")
+        
+        return stats
+    
+    def run_complete_workflow(self, id_datasets, ood_datasets, args,
+                             classifier_types=None, finetune=True):
+        """
+        运行完整工作流程（微调+OOD评估）
+        
+        Args:
+            id_datasets: ID数据集列表
+            ood_datasets: OOD数据集列表
+            args: 训练参数
+            classifier_types: 分类器类型列表，None表示使用默认
+            finetune: 是否进行模型微调
+            
+        Returns:
+            评估结果字典
+        """
+        logger.info("开始完整工作流程...")
+        
+        # 1. 微调模型（如果需要）
+        if finetune and not self.finetuned and self.enable_finetuning:
+            logger.info("步骤1: 模型微调")
+            self.finetune_model(id_datasets, args)
+        
+        # 2. 收集高斯统计
+        logger.info("步骤2: 收集高斯统计")
+        stats = self.collect_gaussian_stats(id_datasets, args, batch_mode=True, batch_size=256)
+        
+        # 3. 构建分类器
+        logger.info("步骤3: 构建分类器")
+        if classifier_types is None:
+            classifier_types = ["lda", "qda", "lowrank_qda"]
+        
+        classifiers = self.build_classifiers(classifier_types)
+        
+        # 4. 评估OOD性能
+        logger.info("步骤4: 评估OOD性能")
+        results = self.evaluate_ood_performance(ood_datasets, args)
+        
+        # 5. 打印报告
+        logger.info("步骤5: 生成报告")
+        self.print_summary_report()
+        
+        logger.info("完整工作流程完成")
+        return results
+    
+    def build_classifiers(self, classifier_types: Union[str, List[str]]) -> Dict[str, nn.Module]:
+        """
+        构建分类器
+        
+        Args:
+            classifier_types: 分类器类型或类型列表
+            
+        Returns:
+            分类器字典
+        """
+        if self.gaussian_stats is None:
+            raise ValueError("请先收集高斯统计 (调用 collect_gaussian_stats)")
+        
+        logger.info(f"开始构建分类器: {classifier_types}")
+        
+        if isinstance(classifier_types, str):
+            classifier_types = [classifier_types]
+        
+        classifiers = self.classifier_builder.build(classifier_types, self.gaussian_stats)
+        
+        # 存储分类器
+        if isinstance(classifiers, dict):
+            self.classifiers.update(classifiers)
+        else:
+            # 单个分类器，使用类型作为键
+            if len(classifier_types) == 1:
+                self.classifiers[classifier_types[0]] = classifiers
+        
+        logger.info(f"分类器构建完成: {list(self.classifiers.keys())}")
+        
+        return self.classifiers
+    
+    def build_all_classifiers(self) -> Dict[str, nn.Module]:
+        """
+        构建所有支持类型的分类器
+        
+        Returns:
+            所有分类器的字典
+        """
+        return self.build_classifiers(["lda", "qda", "lowrank_qda", "ncm", "sgd"])
+    
+    def evaluate_ood_performance(self, ood_datasets: List[str], args, 
+                                classifier_names: Optional[List[str]] = None) -> Dict[str, Dict]:
+        """
+        评估OOD性能
+        
+        Args:
+            ood_datasets: OOD数据集列表
+            args: 配置参数
+            classifier_names: 要评估的分类器名称列表，None表示评估所有
+            
+        Returns:
+            评估结果字典
+        """
+        if not self.classifiers:
+            raise ValueError("请先构建分类器 (调用 build_classifiers)")
+        
+        if classifier_names is None:
+            classifier_names = list(self.classifiers.keys())
+        
+        logger.info(f"开始评估 {len(classifier_names)} 个分类器在 {len(ood_datasets)} 个OOD数据集上的性能")
+        
+        # 初始化结果存储
+        self.results = {}
+        for name in classifier_names:
+            self.results[name] = {
+                "id_scores": [],
+                "ood_scores": {},
+                "auroc": {},
+                "fpr_at_95_tpr": {},
+                "detection_error": {},
+                "avg_precision": {}
+            }
+        
+        # 获取测试transform
+        _, test_transform = get_transforms(ood_datasets[0])
+        
+        # 计算ID分数 (如果尚未计算)
+        for name in classifier_names:
+            classifier = self.classifiers[name]
+            # 这里需要实现ID分数的计算
+            # 暂时使用空列表，实际实现需要收集ID数据集的特征
+            self.results[name]["id_scores"] = []
+        
+        # 计算OOD分数并评估
+        for d_name in ood_datasets:
+            logger.info(f"评估数据集: {d_name}")
+            
+            _, _, te_loader, _ = get_xtail_trainloader(
+                root=args.root,
+                dataset_name=d_name,
+                transform_train=None,
+                transform_test=test_transform,
+                num_shots=16,
+                batch_size=32
+            )
+            
+            for name in classifier_names:
+                classifier = self.classifiers[name]
+                detector = SimpleOODDetector(classifier, self.model, self.device)
+                
+                try:
+                    # 计算OOD分数
+                    ood_scores = detector.predict_score(te_loader)
+                    self.results[name]["ood_scores"
