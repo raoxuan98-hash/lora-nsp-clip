@@ -1,4 +1,48 @@
-**__pycache__/
+**# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Data and outputs
 /data
 /output
+/outputs
 /.vscode
+
+# Logs
+*.log
+logs/
+log/
+
+# Cache
+cache/
+*.cache
+.pytest_cache/
+.mypy_cache/
+.dmypy.json
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb_checkpoints
+
+# History
+.history/
+
+# IDE
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Model files
+*.pth
+*.pkl
+*.pt
+*.ckpt
+*.safetensors
+checkpoints/
