@@ -1,0 +1,115 @@
+{
+  "config": {
+    "name": "mode1_joint_training",
+    "output_dir": "./outputs/mode1_aircraft_mnist/mode1",
+    "seed": 42,
+    "device": "cuda",
+    "dataset_sequence": [
+      [
+        "aircraft",
+        "mnist"
+      ]
+    ],
+    "data_root": "/home/raoxuan/projects/data/X-TAIL/",
+    "id_datasets": [
+      "aircraft",
+      "mnist"
+    ],
+    "ood_datasets": [
+      "flowers"
+    ],
+    "training": {
+      "enabled": true,
+      "num_iterations": 30,
+      "learning_rate": 0.0001,
+      "weight_decay": 3e-05,
+      "batch_size": 32,
+      "num_workers": 4,
+      "num_shots": 16,
+      "lora": {
+        "rank": 4,
+        "type": "lora_nsp",
+        "nsp_eps": 0.05,
+        "nsp_weight": 0.02,
+        "weight_temp": 1.0,
+        "weight_kind": "log1p",
+        "weight_p": 1.0
+      },
+      "distillation": {
+        "enabled": false,
+        "fd_weight": 1.0,
+        "cd_weight": 1.0,
+        "reference_dataset": "flickr8k",
+        "reference_batch_size": 32,
+        "reference_dataset_root": "/data1/open_datasets/flickr8k/"
+      }
+    },
+    "inference": {
+      "cache_dir": "./cache",
+      "max_num_per_test_dataset": 1000,
+      "ensemble": {
+        "alpha": 0.5
+      },
+      "ood_detection": {
+        "enabled": true,
+        "threshold": 0.5,
+        "recall_target": 0.95
+      },
+      "lr_rgda": {
+        "rank": 10,
+        "reg": 0.0001
+      }
+    },
+    "evaluation": {
+      "metrics": [
+        "accuracy",
+        "auc",
+        "f1"
+      ],
+      "save_predictions": false
+    }
+  },
+  "results": [
+    {
+      "task_id": 0,
+      "datasets": [
+        "aircraft",
+        "mnist"
+      ],
+      "timestamp": "2026-02-08T23:30:45.129036",
+      "results": {
+        "task_id": 0,
+        "id_results": {
+          "aircraft": {
+            "accuracy": 0.830625,
+            "num_samples": 1600,
+            "avg_confidence": 0.9174824357032776
+          },
+          "mnist": {
+            "accuracy": 1.0,
+            "num_samples": 160,
+            "avg_confidence": 0.9470661878585815
+          }
+        },
+        "ood_results": {
+          "flowers": {
+            "accuracy": 0.0,
+            "num_samples": 1632,
+            "avg_confidence": 0.9436841607093811
+          }
+        },
+        "overall": {
+          "avg_id_accuracy": 0.9153125,
+          "avg_ood_accuracy": 0.0
+        },
+        "continual_learning": {
+          "average_accuracy": 0.6102083333333334,
+          "forgetting_rate": 0.0,
+          "backward_transfer": 0.0,
+          "forward_transfer": 0.0
+        }
+      }
+    }
+  ],
+  "timestamp": "2026-02-08T23:30:47.337376"
+}

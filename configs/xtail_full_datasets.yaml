@@ -1,0 +1,211 @@
+# X-TAIL完整数据集配置
+# 包含全部10个数据集
+
+name: "xtail_full_datasets"
+output_dir: "./outputs/xtail_full"
+seed: 42
+device: "cuda"
+
+# 数据根目录
+data_root: "/home/raoxuan/projects/data/X-TAIL/"
+
+# ============================================================
+# X-TAIL 全部数据集列表 (10个)
+# ============================================================
+# 
+# 数据集名称映射：
+# - Aircraft       → aircraft
+# - Caltech101     → caltech101
+# - DTD            → dtd
+# - EuroSAT        → eurosat
+# - Flowers        → flowers
+# - Food           → food101
+# - MNIST          → mnist
+# - Pets           → oxford_pets
+# - StanfordCars   → stanford_cars
+# - Sun397         → sun397
+#
+# 类别数量：
+# - aircraft:      100类 (飞机型号)
+# - caltech101:    101类 (物体分类)
+# - dtd:           47类  (纹理描述)
+# - eurosat:       10类  (卫星图像)
+# - flowers:       102类 (花卉分类)
+# - food101:       101类 (食物分类)
+# - mnist:         10类  (手写数字)
+# - oxford_pets:   37类  (宠物分类)
+# - stanford_cars: 196类 (汽车型号)
+# - sun397:        397类 (场景分类)
+#
+# 总计: 1101类
+# ============================================================
+
+# 全部10个数据集
+all_datasets:
+  - "aircraft"        # 100 classes
+  - "caltech101"      # 101 classes
+  - "dtd"             # 47 classes
+  - "eurosat"         # 10 classes
+  - "flowers"         # 102 classes
+  - "food101"         # 101 classes
+  - "mnist"           # 10 classes
+  - "oxford_pets"     # 37 classes
+  - "stanford_cars"   # 196 classes
+  - "sun397"          # 397 classes
+
+# ============================================================
+# 方案1: 单任务联合训练 (Mode 1)
+# 将所有数据集作为一个任务联合训练
+# ============================================================
+mode1_config:
+  dataset_sequence:
+    - ["aircraft", "caltech101", "dtd", "eurosat", "flowers", 
+       "food101", "mnist", "oxford_pets", "stanford_cars", "sun397"]
+  
+  # ID: 用于训练的数据集 (这里全部作为ID)
+  id_datasets:
+    - "aircraft"
+    - "caltech101"
+    - "dtd"
+    - "eurosat"
+    - "flowers"
+    - "food101"
+    - "mnist"
+    - "oxford_pets"
+    - "stanford_cars"
+    - "sun397"
+  
+  # OOD: 用于评估的数据集 (Mode 1中可以为空)
+  ood_datasets: []
+
+# ============================================================
+# 方案2: 多任务增量学习 (Mode 2)
+# 每个数据集作为一个独立任务依次学习
+# ============================================================
+mode2_config:
+  dataset_sequence:
+    - ["aircraft"]
+    - ["caltech101"]
+    - ["dtd"]
+    - ["eurosat"]
+    - ["flowers"]
+    - ["food101"]
+    - ["mnist"]
+    - ["oxford_pets"]
+    - ["stanford_cars"]
+    - ["sun397"]
+  
+  # ID: 选择部分数据集作为ID (需要微调的)
+  # 可以根据实验需求调整
+  id_datasets:
+    - "aircraft"
+    - "caltech101"
+    - "flowers"
+    - "food101"
+    - "oxford_pets"
+  
+  # OOD: 其余数据集作为OOD (仅用于零样本评估)
+  ood_datasets:
+    - "dtd"
+    - "eurosat"
+    - "mnist"
+    - "stanford_cars"
+    - "sun397"
+
+# ============================================================
+# 方案3: 分组增量学习 (自定义)
+# 将相关数据集分组，每组作为一个任务
+# ============================================================
+mode_custom_config:
+  dataset_sequence:
+    # 任务1: 交通工具
+    - ["aircraft", "stanford_cars"]
+    # 任务2: 自然物体
+    - ["flowers", "oxford_pets"]
+    # 任务3: 食物相关
+    - ["food101"]
+    # 任务4: 纹理和场景
+    - ["dtd", "eurosat", "sun397"]
+    # 任务5: 基础识别
+    - ["mnist", "caltech101"]
+  
+  id_datasets:
+    - "aircraft"
+    - "stanford_cars"
+    - "flowers"
+    - "oxford_pets"
+    - "food101"
+    - "caltech101"
+  
+  ood_datasets:
+    - "dtd"
+    - "eurosat"
+    - "sun397"
+    - "mnist"
+
+# ============================================================
+# 当前激活的配置 (选择上述方案之一)
+# ============================================================
+
+# 选择模式: "mode1", "mode2", 或 "mode_custom"
+active_mode: "mode2"
+
+# 根据active_mode自动设置
+dataset_sequence: ${mode2_config.dataset_sequence}
+id_datasets: ${mode2_config.id_datasets}
+ood_datasets: ${mode2_config.ood_datasets}
+
+# ============================================================
+# 训练配置
+# ============================================================
+training:
+  enabled: true
+  num_iterations: 800        # 每个任务的迭代次数
+  learning_rate: 1e-4
+  weight_decay: 3e-5
+  batch_size: 32
+  num_workers: 4
+  num_shots: 16              # Few-shot设置
+  
+  lora:
+    rank: 4
+    type: "lora_nsp"
+    nsp_eps: 0.05
+    nsp_weight: 0.02
+  
+  distillation:
+    enabled: true
+    fd_weight: 1.0
+    cd_weight: 1.0
+    reference_dataset: "flickr8k"
+    reference_dataset_root: "/data1/open_datasets/flickr8k/"
+    reference_batch_size: 32
+
+# ============================================================
+# 推理配置
+# ============================================================
+inference:
+  cache_dir: "./cache"
+  max_num_per_test_dataset: 1000
+  
+  ensemble:
+    alpha: 0.5
+  
+  ood_detection:
+    enabled: true
+    threshold: 0.5
+    recall_target: 0.95
+  
+  lr_rgda:
+    rank: 10
+    reg: 1e-4
+
+# ============================================================
+# 评估配置
+# ============================================================
+evaluation:
+  metrics:
+    - "accuracy"
+    - "auc"
+    - "f1"
+  save_predictions: false

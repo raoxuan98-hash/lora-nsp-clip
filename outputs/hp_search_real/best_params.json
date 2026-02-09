@@ -1,0 +1,11 @@
+{
+  "alpha": 0.2,
+  "threshold": 0.6603375673294067,
+  "threshold_percentile": 0.95,
+  "id_accuracy": 0.7189504504203796,
+  "ood_accuracy": 0.0010775862028822303,
+  "auroc": 0.5887429548481955,
+  "fpr_at_95_tpr": 0.8880466472303207,
+  "detection_error": 0.4212609250904795,
+  "combined_score": 0.4227655774837879
+}

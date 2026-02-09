@@ -1,0 +1,165 @@
+CLIP model initialized on cuda (mode: lora)
+================================================================================
+超参数搜索 - 使用真实数据
+================================================================================
+
+
+============================================================
+Step 0: LoRA 微调 CLIP 模型
+============================================================
+mean: (0.48145466, 0.4578275, 0.40821073)
+std: (0.26862954, 0.26130258, 0.27577711)
+caltech101
+Reading split from /home/raoxuan/projects/data/X-TAIL/Caltech101/split_zhou_Caltech101.json
+Creating a 16-shot dataset
+flowers
+Reading split from /home/raoxuan/projects/data/X-TAIL/Flowers/split_zhou_OxfordFlowers.json
+Creating a 16-shot dataset
+oxford_pets
+Reading split from /home/raoxuan/projects/data/X-TAIL/Pets/split_zhou_OxfordPets.json
+Creating a 16-shot dataset
+stanford_cars
+Reading split from /home/raoxuan/projects/data/X-TAIL/StanfordCars/split_zhou_StanfordCars.json
+Creating a 16-shot dataset
+food101
+Reading split from /home/raoxuan/projects/data/X-TAIL/Food/split_zhou_Food101.json
+Creating a 16-shot dataset
+
+加载参考数据集: flickr8k
+加载了 8091 个Flickr8K样本
+Caching Reference Data:   0%|          | 0/127 [00:00<?, ?it/s]Caching Reference Data:   1%|          | 1/127 [00:01<03:28,  1.66s/it]Caching Reference Data:   2%|▏         | 2/127 [00:01<01:33,  1.34it/s]Caching Reference Data:   2%|▏         | 3/127 [00:01<00:56,  2.20it/s]Caching Reference Data:   3%|▎         | 4/127 [00:01<00:39,  3.14it/s]Caching Reference Data:   4%|▍         | 5/127 [00:02<00:29,  4.11it/s]Caching Reference Data:   5%|▍         | 6/127 [00:02<00:24,  5.04it/s]Caching Reference Data:   6%|▌         | 7/127 [00:02<00:20,  5.74it/s]Caching Reference Data:   6%|▋         | 8/127 [00:02<00:18,  6.43it/s]Caching Reference Data:   7%|▋         | 9/127 [00:02<00:16,  7.03it/s]Caching Reference Data:   8%|▊         | 10/127 [00:02<00:16,  7.20it/s]Caching Reference Data:   9%|▊         | 11/127 [00:02<00:15,  7.32it/s]Caching Reference Data:   9%|▉         | 12/127 [00:02<00:15,  7.39it/s]Caching Reference Data:  10%|█         | 13/127 [00:03<00:14,  7.84it/s]Caching Reference Data:  11%|█         | 14/127 [00:03<00:13,  8.20it/s]Caching Reference Data:  12%|█▏        | 15/127 [00:03<00:13,  8.46it/s]Caching Reference Data:  13%|█▎        | 16/127 [00:03<00:12,  8.63it/s]Caching Reference Data:  13%|█▎        | 17/127 [00:03<00:12,  8.81it/s]Caching Reference Data:  14%|█▍        | 18/127 [00:03<00:12,  8.91it/s]Caching Reference Data:  15%|█▍        | 19/127 [00:03<00:12,  8.99it/s]Caching Reference Data:  16%|█▌        | 20/127 [00:03<00:11,  9.00it/s]Caching Reference Data:  17%|█▋        | 21/127 [00:03<00:11,  9.03it/s]Caching Reference Data:  17%|█▋        | 22/127 [00:04<00:11,  9.01it/s]Caching Reference Data:  18%|█▊        | 23/127 [00:04<00:11,  9.09it/s]Caching Reference Data:  19%|█▉        | 24/127 [00:04<00:11,  9.08it/s]Caching Reference Data:  20%|█▉        | 25/127 [00:04<00:11,  9.02it/s]Caching Reference Data:  20%|██        | 26/127 [00:04<00:11,  9.02it/s]Caching Reference Data:  21%|██▏       | 27/127 [00:04<00:11,  8.83it/s]Caching Reference Data:  22%|██▏       | 28/127 [00:04<00:11,  8.91it/s]Caching Reference Data:  23%|██▎       | 29/127 [00:04<00:11,  8.82it/s]Caching Reference Data:  24%|██▎       | 30/127 [00:04<00:11,  8.69it/s]Caching Reference Data:  24%|██▍       | 31/127 [00:05<00:10,  8.78it/s]Caching Reference Data:  25%|██▌       | 32/127 [00:05<00:11,  8.48it/s]Caching Reference Data:  26%|██▌       | 33/127 [00:05<00:10,  8.63it/s]Caching Reference Data:  27%|██▋       | 34/127 [00:05<00:11,  8.37it/s]Caching Reference Data:  28%|██▊       | 35/127 [00:05<00:10,  8.57it/s]Caching Reference Data:  28%|██▊       | 36/127 [00:05<00:10,  8.36it/s]Caching Reference Data:  29%|██▉       | 37/127 [00:05<00:10,  8.56it/s]Caching Reference Data:  30%|██▉       | 38/127 [00:05<00:10,  8.28it/s]Caching Reference Data:  31%|███       | 39/127 [00:06<00:10,  8.51it/s]Caching Reference Data:  31%|███▏      | 40/127 [00:06<00:10,  8.24it/s]Caching Reference Data:  32%|███▏      | 41/127 [00:06<00:10,  8.51it/s]Caching Reference Data:  33%|███▎      | 42/127 [00:06<00:10,  8.42it/s]Caching Reference Data:  34%|███▍      | 43/127 [00:06<00:09,  8.63it/s]Caching Reference Data:  35%|███▍      | 44/127 [00:06<00:09,  8.39it/s]Caching Reference Data:  35%|███▌      | 45/127 [00:06<00:09,  8.52it/s]Caching Reference Data:  36%|███▌      | 46/127 [00:06<00:09,  8.32it/s]Caching Reference Data:  37%|███▋      | 47/127 [00:06<00:09,  8.56it/s]Caching Reference Data:  38%|███▊      | 48/127 [00:07<00:09,  8.25it/s]Caching Reference Data:  39%|███▊      | 49/127 [00:07<00:09,  8.49it/s]Caching Reference Data:  39%|███▉      | 50/127 [00:07<00:09,  8.28it/s]Caching Reference Data:  40%|████      | 51/127 [00:07<00:08,  8.51it/s]Caching Reference Data:  41%|████      | 52/127 [00:07<00:09,  8.22it/s]Caching Reference Data:  42%|████▏     | 53/127 [00:07<00:09,  8.12it/s]Caching Reference Data:  43%|████▎     | 54/127 [00:07<00:08,  8.32it/s]Caching Reference Data:  43%|████▎     | 55/127 [00:07<00:08,  8.54it/s]Caching Reference Data:  44%|████▍     | 56/127 [00:08<00:08,  8.73it/s]Caching Reference Data:  45%|████▍     | 57/127 [00:08<00:08,  8.44it/s]Caching Reference Data:  46%|████▌     | 58/127 [00:08<00:08,  8.20it/s]Caching Reference Data:  46%|████▋     | 59/127 [00:08<00:08,  8.47it/s]Caching Reference Data:  47%|████▋     | 60/127 [00:08<00:07,  8.39it/s]Caching Reference Data:  48%|████▊     | 61/127 [00:08<00:07,  8.61it/s]Caching Reference Data:  49%|████▉     | 62/127 [00:08<00:07,  8.32it/s]Caching Reference Data:  50%|████▉     | 63/127 [00:08<00:07,  8.56it/s]Caching Reference Data:  50%|█████     | 64/127 [00:08<00:07,  8.48it/s]Caching Reference Data:  51%|█████     | 65/127 [00:09<00:07,  8.69it/s]Caching Reference Data:  52%|█████▏    | 66/127 [00:09<00:07,  8.37it/s]Caching Reference Data:  53%|█████▎    | 67/127 [00:09<00:06,  8.59it/s]Caching Reference Data:  54%|█████▎    | 68/127 [00:09<00:07,  8.08it/s]Caching Reference Data:  54%|█████▍    | 69/127 [00:09<00:06,  8.35it/s]Caching Reference Data:  55%|█████▌    | 70/127 [00:09<00:06,  8.17it/s]Caching Reference Data:  56%|█████▌    | 71/127 [00:09<00:06,  8.44it/s]Caching Reference Data:  57%|█████▋    | 72/127 [00:09<00:06,  8.29it/s]Caching Reference Data:  57%|█████▋    | 73/127 [00:10<00:06,  8.23it/s]Caching Reference Data:  58%|█████▊    | 74/127 [00:10<00:06,  8.08it/s]Caching Reference Data:  59%|█████▉    | 75/127 [00:10<00:06,  8.37it/s]Caching Reference Data:  60%|█████▉    | 76/127 [00:10<00:06,  8.14it/s]Caching Reference Data:  61%|██████    | 77/127 [00:10<00:05,  8.41it/s]Caching Reference Data:  61%|██████▏   | 78/127 [00:10<00:05,  8.22it/s]Caching Reference Data:  62%|██████▏   | 79/127 [00:10<00:05,  8.07it/s]Caching Reference Data:  63%|██████▎   | 80/127 [00:10<00:05,  8.24it/s]Caching Reference Data:  64%|██████▍   | 81/127 [00:11<00:05,  8.15it/s]Caching Reference Data:  65%|██████▍   | 82/127 [00:11<00:05,  8.36it/s]Caching Reference Data:  65%|██████▌   | 83/127 [00:11<00:05,  8.53it/s]Caching Reference Data:  66%|██████▌   | 84/127 [00:11<00:04,  8.66it/s]Caching Reference Data:  67%|██████▋   | 85/127 [00:11<00:05,  8.26it/s]Caching Reference Data:  68%|██████▊   | 86/127 [00:11<00:05,  8.05it/s]Caching Reference Data:  69%|██████▊   | 87/127 [00:11<00:04,  8.35it/s]Caching Reference Data:  69%|██████▉   | 88/127 [00:11<00:04,  8.13it/s]Caching Reference Data:  70%|███████   | 89/127 [00:12<00:04,  8.45it/s]Caching Reference Data:  71%|███████   | 90/127 [00:12<00:04,  8.24it/s]Caching Reference Data:  72%|███████▏  | 91/127 [00:12<00:04,  8.39it/s]Caching Reference Data:  72%|███████▏  | 92/127 [00:12<00:04,  8.25it/s]Caching Reference Data:  73%|███████▎  | 93/127 [00:12<00:04,  8.23it/s]Caching Reference Data:  74%|███████▍  | 94/127 [00:12<00:04,  7.97it/s]Caching Reference Data:  75%|███████▍  | 95/127 [00:12<00:04,  7.90it/s]Caching Reference Data:  76%|███████▌  | 96/127 [00:12<00:03,  7.84it/s]Caching Reference Data:  76%|███████▋  | 97/127 [00:12<00:03,  8.22it/s]Caching Reference Data:  77%|███████▋  | 98/127 [00:13<00:03,  8.38it/s]Caching Reference Data:  78%|███████▊  | 99/127 [00:13<00:03,  8.60it/s]Caching Reference Data:  79%|███████▊  | 100/127 [00:13<00:03,  8.61it/s]Caching Reference Data:  80%|███████▉  | 101/127 [00:13<00:02,  8.79it/s]Caching Reference Data:  80%|████████  | 102/127 [00:13<00:02,  8.74it/s]Caching Reference Data:  81%|████████  | 103/127 [00:13<00:02,  8.80it/s]Caching Reference Data:  82%|████████▏ | 104/127 [00:13<00:02,  8.82it/s]Caching Reference Data:  83%|████████▎ | 105/127 [00:13<00:02,  8.90it/s]Caching Reference Data:  83%|████████▎ | 106/127 [00:14<00:02,  8.51it/s]Caching Reference Data:  84%|████████▍ | 107/127 [00:14<00:02,  8.67it/s]Caching Reference Data:  85%|████████▌ | 108/127 [00:14<00:02,  8.42it/s]Caching Reference Data:  86%|████████▌ | 109/127 [00:14<00:02,  8.63it/s]Caching Reference Data:  87%|████████▋ | 110/127 [00:14<00:01,  8.57it/s]Caching Reference Data:  87%|████████▋ | 111/127 [00:14<00:01,  8.71it/s]Caching Reference Data:  88%|████████▊ | 112/127 [00:14<00:01,  8.80it/s]Caching Reference Data:  89%|████████▉ | 113/127 [00:14<00:01,  8.36it/s]Caching Reference Data:  90%|████████▉ | 114/127 [00:14<00:01,  8.17it/s]Caching Reference Data:  91%|█████████ | 115/127 [00:15<00:01,  8.45it/s]Caching Reference Data:  91%|█████████▏| 116/127 [00:15<00:01,  8.33it/s]Caching Reference Data:  92%|█████████▏| 117/127 [00:15<00:01,  8.08it/s]Caching Reference Data:  93%|█████████▎| 118/127 [00:15<00:01,  7.90it/s]Caching Reference Data:  94%|█████████▎| 119/127 [00:15<00:00,  8.23it/s]Caching Reference Data:  94%|█████████▍| 120/127 [00:15<00:00,  8.02it/s]Caching Reference Data:  95%|█████████▌| 121/127 [00:15<00:00,  8.19it/s]Caching Reference Data:  96%|█████████▌| 122/127 [00:15<00:00,  8.47it/s]Caching Reference Data:  97%|█████████▋| 123/127 [00:16<00:00,  8.71it/s]Caching Reference Data:  98%|█████████▊| 124/127 [00:16<00:00,  8.87it/s]Caching Reference Data:  98%|█████████▊| 125/127 [00:16<00:00,  8.92it/s]Caching Reference Data:  99%|█████████▉| 126/127 [00:16<00:00,  9.02it/s]Caching Reference Data: 100%|██████████| 127/127 [00:16<00:00,  7.69it/s]
+加载参考数据集失败: MergedReferenceDataset.__init__() missing 1 required positional argument: 'cached_text_feats'
+
+开始微调，共 500 次迭代...
+`sdpa` attention does not support `output_attentions=True` or `head_mask`. Please set your attention to `eager` if you want any of these features.
+  Iteration 100/500, Loss: 0.0000
+  Iteration 200/500, Loss: 0.0000
+  Iteration 300/500, Loss: 0.0000
+  Iteration 400/500, Loss: 0.0000
+  Iteration 500/500, Loss: 0.0000
+
+微调完成！
+
+Step 1: 加载数据集...
+
+============================================================
+加载数据集
+============================================================
+
+mean: (0.48145466, 0.4578275, 0.40821073)
+std: (0.26862954, 0.26130258, 0.27577711)
+加载 ID 数据集: caltech101
+caltech101
+Reading split from /home/raoxuan/projects/data/X-TAIL/Caltech101/split_zhou_Caltech101.json
+Creating a 16-shot dataset
+Extracting caltech101:   0%|          | 0/25 [00:00<?, ?it/s]Extracting caltech101:   4%|▍         | 1/25 [00:00<00:14,  1.61it/s]Extracting caltech101:  12%|█▏        | 3/25 [00:00<00:05,  4.36it/s]Extracting caltech101:  20%|██        | 5/25 [00:00<00:03,  6.31it/s]Extracting caltech101:  28%|██▊       | 7/25 [00:01<00:02,  7.74it/s]Extracting caltech101:  36%|███▌      | 9/25 [00:01<00:01,  8.76it/s]Extracting caltech101:  44%|████▍     | 11/25 [00:01<00:01,  9.48it/s]Extracting caltech101:  52%|█████▏    | 13/25 [00:01<00:01,  9.98it/s]Extracting caltech101:  60%|██████    | 15/25 [00:01<00:00, 10.23it/s]Extracting caltech101:  68%|██████▊   | 17/25 [00:02<00:00, 10.47it/s]Extracting caltech101:  76%|███████▌  | 19/25 [00:02<00:00, 10.67it/s]Extracting caltech101:  84%|████████▍ | 21/25 [00:02<00:00, 10.83it/s]Extracting caltech101:  92%|█████████▏| 23/25 [00:02<00:00, 10.83it/s]Extracting caltech101: 100%|██████████| 25/25 [00:02<00:00, 10.86it/s]Extracting caltech101: 100%|██████████| 25/25 [00:02<00:00,  8.74it/s]
+  样本数: 1600, 类别数: 100
+加载 ID 数据集: flowers
+flowers
+Reading split from /home/raoxuan/projects/data/X-TAIL/Flowers/split_zhou_OxfordFlowers.json
+Creating a 16-shot dataset
+Extracting flowers:   0%|          | 0/26 [00:00<?, ?it/s]Extracting flowers:   4%|▍         | 1/26 [00:00<00:16,  1.49it/s]Extracting flowers:  12%|█▏        | 3/26 [00:00<00:05,  4.15it/s]Extracting flowers:  19%|█▉        | 5/26 [00:01<00:03,  6.14it/s]Extracting flowers:  27%|██▋       | 7/26 [00:01<00:02,  7.57it/s]Extracting flowers:  35%|███▍      | 9/26 [00:01<00:01,  8.63it/s]Extracting flowers:  42%|████▏     | 11/26 [00:01<00:01,  9.39it/s]Extracting flowers:  50%|█████     | 13/26 [00:01<00:01,  9.90it/s]Extracting flowers:  58%|█████▊    | 15/26 [00:01<00:01, 10.28it/s]Extracting flowers:  65%|██████▌   | 17/26 [00:02<00:00, 10.47it/s]Extracting flowers:  73%|███████▎  | 19/26 [00:02<00:00, 10.24it/s]Extracting flowers:  81%|████████  | 21/26 [00:02<00:00, 10.51it/s]Extracting flowers:  88%|████████▊ | 23/26 [00:02<00:00, 10.72it/s]Extracting flowers:  96%|█████████▌| 25/26 [00:02<00:00, 10.86it/s]Extracting flowers: 100%|██████████| 26/26 [00:02<00:00,  8.75it/s]
+  样本数: 1632, 类别数: 102
+加载 ID 数据集: oxford_pets
+oxford_pets
+Reading split from /home/raoxuan/projects/data/X-TAIL/Pets/split_zhou_OxfordPets.json
+Creating a 16-shot dataset
+Extracting oxford_pets:   0%|          | 0/10 [00:00<?, ?it/s]Extracting oxford_pets:  10%|█         | 1/10 [00:00<00:05,  1.56it/s]Extracting oxford_pets:  30%|███       | 3/10 [00:00<00:01,  4.28it/s]Extracting oxford_pets:  50%|█████     | 5/10 [00:01<00:00,  6.21it/s]Extracting oxford_pets:  70%|███████   | 7/10 [00:01<00:00,  7.64it/s]Extracting oxford_pets:  90%|█████████ | 9/10 [00:01<00:00,  8.60it/s]Extracting oxford_pets: 100%|██████████| 10/10 [00:01<00:00,  6.69it/s]
+  样本数: 592, 类别数: 37
+加载 ID 数据集: stanford_cars
+stanford_cars
+Reading split from /home/raoxuan/projects/data/X-TAIL/StanfordCars/split_zhou_StanfordCars.json
+Creating a 16-shot dataset
+Extracting stanford_cars:   0%|          | 0/49 [00:00<?, ?it/s]Extracting stanford_cars:   2%|▏         | 1/49 [00:00<00:41,  1.15it/s]Extracting stanford_cars:   6%|▌         | 3/49 [00:01<00:13,  3.43it/s]Extracting stanford_cars:  10%|█         | 5/49 [00:01<00:08,  5.33it/s]Extracting stanford_cars:  14%|█▍        | 7/49 [00:01<00:06,  6.76it/s]Extracting stanford_cars:  18%|█▊        | 9/49 [00:01<00:05,  7.89it/s]Extracting stanford_cars:  22%|██▏       | 11/49 [00:01<00:04,  8.79it/s]Extracting stanford_cars:  27%|██▋       | 13/49 [00:01<00:03,  9.45it/s]Extracting stanford_cars:  31%|███       | 15/49 [00:02<00:03,  9.96it/s]Extracting stanford_cars:  35%|███▍      | 17/49 [00:02<00:03, 10.31it/s]Extracting stanford_cars:  39%|███▉      | 19/49 [00:02<00:02, 10.57it/s]Extracting stanford_cars:  43%|████▎     | 21/49 [00:02<00:02, 10.71it/s]Extracting stanford_cars:  47%|████▋     | 23/49 [00:02<00:02, 10.77it/s]Extracting stanford_cars:  51%|█████     | 25/49 [00:03<00:02, 10.87it/s]Extracting stanford_cars:  55%|█████▌    | 27/49 [00:03<00:02, 10.96it/s]Extracting stanford_cars:  59%|█████▉    | 29/49 [00:03<00:01, 10.98it/s]Extracting stanford_cars:  63%|██████▎   | 31/49 [00:03<00:01, 11.02it/s]Extracting stanford_cars:  67%|██████▋   | 33/49 [00:03<00:01, 11.07it/s]Extracting stanford_cars:  71%|███████▏  | 35/49 [00:03<00:01, 11.11it/s]Extracting stanford_cars:  76%|███████▌  | 37/49 [00:04<00:01, 11.13it/s]Extracting stanford_cars:  80%|███████▉  | 39/49 [00:04<00:00, 11.06it/s]Extracting stanford_cars:  84%|████████▎ | 41/49 [00:04<00:00, 11.04it/s]Extracting stanford_cars:  88%|████████▊ | 43/49 [00:04<00:00, 11.07it/s]Extracting stanford_cars:  92%|█████████▏| 45/49 [00:04<00:00, 10.38it/s]Extracting stanford_cars:  96%|█████████▌| 47/49 [00:05<00:00, 10.56it/s]Extracting stanford_cars: 100%|██████████| 49/49 [00:05<00:00, 10.67it/s]Extracting stanford_cars: 100%|██████████| 49/49 [00:05<00:00,  9.23it/s]
+  样本数: 3136, 类别数: 196
+加载 ID 数据集: food101
+food101
+Reading split from /home/raoxuan/projects/data/X-TAIL/Food/split_zhou_Food101.json
+Creating a 16-shot dataset
+Extracting food101:   0%|          | 0/26 [00:00<?, ?it/s]Extracting food101:   4%|▍         | 1/26 [00:00<00:17,  1.40it/s]Extracting food101:  12%|█▏        | 3/26 [00:00<00:05,  3.96it/s]Extracting food101:  19%|█▉        | 5/26 [00:01<00:03,  5.87it/s]Extracting food101:  27%|██▋       | 7/26 [00:01<00:02,  7.36it/s]Extracting food101:  35%|███▍      | 9/26 [00:01<00:02,  8.46it/s]Extracting food101:  42%|████▏     | 11/26 [00:01<00:01,  9.23it/s]Extracting food101:  50%|█████     | 13/26 [00:01<00:01,  9.81it/s]Extracting food101:  58%|█████▊    | 15/26 [00:01<00:01, 10.23it/s]Extracting food101:  65%|██████▌   | 17/26 [00:02<00:00, 10.50it/s]Extracting food101:  73%|███████▎  | 19/26 [00:02<00:00, 10.71it/s]Extracting food101:  81%|████████  | 21/26 [00:02<00:00, 10.78it/s]Extracting food101:  88%|████████▊ | 23/26 [00:02<00:00, 10.84it/s]Extracting food101:  96%|█████████▌| 25/26 [00:02<00:00, 10.96it/s]Extracting food101: 100%|██████████| 26/26 [00:02<00:00,  8.76it/s]
+  样本数: 1616, 类别数: 101
+
+ID 数据集划分:
+  训练集: 6861 样本
+  验证集: 1715 样本
+
+加载 OOD 数据集: dtd
+dtd
+Reading split from /home/raoxuan/projects/data/X-TAIL/DTD/split_zhou_DescribableTextures.json
+Creating a 16-shot dataset
+Extracting dtd:   0%|          | 0/12 [00:00<?, ?it/s]Extracting dtd:   8%|▊         | 1/12 [00:00<00:07,  1.54it/s]Extracting dtd:  25%|██▌       | 3/12 [00:00<00:02,  4.26it/s]Extracting dtd:  42%|████▏     | 5/12 [00:01<00:01,  6.22it/s]Extracting dtd:  58%|█████▊    | 7/12 [00:01<00:00,  7.64it/s]Extracting dtd:  75%|███████▌  | 9/12 [00:01<00:00,  8.60it/s]Extracting dtd:  92%|█████████▏| 11/12 [00:01<00:00,  9.30it/s]Extracting dtd: 100%|██████████| 12/12 [00:01<00:00,  7.09it/s]
+  样本数: 752, 类别数: 47
+
+加载 OOD 数据集: eurosat
+eurosat
+Reading split from /home/raoxuan/projects/data/X-TAIL/EuroSAT/split_zhou_EuroSAT.json
+Creating a 16-shot dataset
+Extracting eurosat:   0%|          | 0/3 [00:00<?, ?it/s]Extracting eurosat:  33%|███▎      | 1/3 [00:00<00:00,  2.15it/s]Extracting eurosat: 100%|██████████| 3/3 [00:00<00:00,  5.75it/s]Extracting eurosat: 100%|██████████| 3/3 [00:00<00:00,  4.46it/s]
+  样本数: 160, 类别数: 10
+
+加载 OOD 数据集: mnist
+mnist
+Creating a 16-shot dataset
+Extracting mnist:   0%|          | 0/3 [00:00<?, ?it/s]Extracting mnist:  33%|███▎      | 1/3 [00:00<00:00,  2.04it/s]Extracting mnist: 100%|██████████| 3/3 [00:00<00:00,  5.53it/s]Extracting mnist: 100%|██████████| 3/3 [00:00<00:00,  4.34it/s]
+  样本数: 160, 类别数: 10
+
+加载 OOD 数据集: sun397
+sun397
+Reading split from /home/raoxuan/projects/data/X-TAIL/Sun397/split_zhou_SUN397.json
+Creating a 16-shot dataset
+Extracting sun397:   0%|          | 0/100 [00:00<?, ?it/s]Extracting sun397:   1%|          | 1/100 [00:01<02:04,  1.26s/it]Extracting sun397:   2%|▏         | 2/100 [00:01<00:56,  1.72it/s]Extracting sun397:   4%|▍         | 4/100 [00:01<00:26,  3.66it/s]Extracting sun397:   5%|▌         | 5/100 [00:02<00:44,  2.12it/s]Extracting sun397:   7%|▋         | 7/100 [00:02<00:27,  3.43it/s]Extracting sun397:   9%|▉         | 9/100 [00:03<00:38,  2.38it/s]Extracting sun397:  11%|█         | 11/100 [00:04<00:26,  3.34it/s]Extracting sun397:  13%|█▎        | 13/100 [00:04<00:30,  2.83it/s]Extracting sun397:  15%|█▌        | 15/100 [00:05<00:22,  3.75it/s]Extracting sun397:  17%|█▋        | 17/100 [00:05<00:23,  3.47it/s]Extracting sun397:  19%|█▉        | 19/100 [00:05<00:18,  4.43it/s]Extracting sun397:  21%|██        | 21/100 [00:06<00:20,  3.87it/s]Extracting sun397:  23%|██▎       | 23/100 [00:06<00:15,  4.83it/s]Extracting sun397:  25%|██▌       | 25/100 [00:07<00:20,  3.60it/s]Extracting sun397:  27%|██▋       | 27/100 [00:07<00:16,  4.51it/s]Extracting sun397:  29%|██▉       | 29/100 [00:08<00:15,  4.57it/s]Extracting sun397:  31%|███       | 31/100 [00:08<00:12,  5.56it/s]Extracting sun397:  33%|███▎      | 33/100 [00:08<00:12,  5.18it/s]Extracting sun397:  35%|███▌      | 35/100 [00:09<00:10,  6.18it/s]Extracting sun397:  36%|███▌      | 36/100 [00:09<00:12,  5.12it/s]Extracting sun397:  37%|███▋      | 37/100 [00:09<00:16,  3.83it/s]Extracting sun397:  39%|███▉      | 39/100 [00:10<00:12,  5.04it/s]Extracting sun397:  40%|████      | 40/100 [00:10<00:11,  5.08it/s]Extracting sun397:  41%|████      | 41/100 [00:10<00:15,  3.83it/s]Extracting sun397:  43%|████▎     | 43/100 [00:11<00:11,  5.17it/s]Extracting sun397:  44%|████▍     | 44/100 [00:11<00:12,  4.50it/s]Extracting sun397:  45%|████▌     | 45/100 [00:11<00:14,  3.82it/s]Extracting sun397:  47%|████▋     | 47/100 [00:11<00:10,  5.21it/s]Extracting sun397:  48%|████▊     | 48/100 [00:12<00:12,  4.31it/s]Extracting sun397:  49%|████▉     | 49/100 [00:12<00:10,  4.70it/s]Extracting sun397:  51%|█████     | 51/100 [00:12<00:08,  6.12it/s]Extracting sun397:  52%|█████▏    | 52/100 [00:13<00:10,  4.37it/s]Extracting sun397:  53%|█████▎    | 53/100 [00:13<00:10,  4.51it/s]Extracting sun397:  54%|█████▍    | 54/100 [00:13<00:12,  3.65it/s]Extracting sun397:  56%|█████▌    | 56/100 [00:13<00:08,  5.12it/s]Extracting sun397:  57%|█████▋    | 57/100 [00:14<00:10,  4.08it/s]Extracting sun397:  58%|█████▊    | 58/100 [00:14<00:13,  3.21it/s]Extracting sun397:  60%|██████    | 60/100 [00:14<00:08,  4.55it/s]Extracting sun397:  62%|██████▏   | 62/100 [00:15<00:09,  3.89it/s]Extracting sun397:  64%|██████▍   | 64/100 [00:16<00:08,  4.14it/s]Extracting sun397:  66%|██████▌   | 66/100 [00:16<00:08,  4.13it/s]Extracting sun397:  68%|██████▊   | 68/100 [00:16<00:07,  4.20it/s]Extracting sun397:  70%|███████   | 70/100 [00:17<00:07,  4.04it/s]Extracting sun397:  72%|███████▏  | 72/100 [00:17<00:06,  4.18it/s]Extracting sun397:  74%|███████▍  | 74/100 [00:18<00:06,  4.33it/s]Extracting sun397:  76%|███████▌  | 76/100 [00:18<00:04,  5.32it/s]Extracting sun397:  78%|███████▊  | 78/100 [00:19<00:05,  4.25it/s]Extracting sun397:  80%|████████  | 80/100 [00:19<00:03,  5.23it/s]Extracting sun397:  82%|████████▏ | 82/100 [00:19<00:03,  4.87it/s]Extracting sun397:  84%|████████▍ | 84/100 [00:20<00:03,  5.17it/s]Extracting sun397:  86%|████████▌ | 86/100 [00:20<00:02,  5.33it/s]Extracting sun397:  88%|████████▊ | 88/100 [00:21<00:02,  4.04it/s]Extracting sun397:  90%|█████████ | 90/100 [00:21<00:02,  4.49it/s]Extracting sun397:  92%|█████████▏| 92/100 [00:22<00:01,  4.18it/s]Extracting sun397:  94%|█████████▍| 94/100 [00:22<00:01,  5.15it/s]Extracting sun397:  96%|█████████▌| 96/100 [00:23<00:00,  4.25it/s]Extracting sun397:  98%|█████████▊| 98/100 [00:23<00:00,  5.22it/s]Extracting sun397: 100%|██████████| 100/100 [00:23<00:00,  6.55it/s]Extracting sun397: 100%|██████████| 100/100 [00:23<00:00,  4.26it/s]
+  样本数: 6352, 类别数: 397
+
+OOD 验证集: 7424 样本
+
+Step 2: 构建零样本分类器...
+  ID类别数: 536, OOD类别数: 464
+  零样本分类器形状: torch.Size([512, 1000])
+
+Step 3: 超参数搜索...
+================================================================================
+
+Searching:   0%|          | 0/48 [00:00<?, ?it/s]Searching:   2%|▏         | 1/48 [00:01<01:14,  1.59s/it]Searching:   4%|▍         | 2/48 [00:02<01:01,  1.34s/it]Searching:   6%|▋         | 3/48 [00:03<00:56,  1.25s/it]Searching:   8%|▊         | 4/48 [00:05<00:55,  1.26s/it]Searching:  10%|█         | 5/48 [00:06<00:51,  1.20s/it]Searching:  12%|█▎        | 6/48 [00:07<00:49,  1.17s/it]Searching:  15%|█▍        | 7/48 [00:08<00:46,  1.14s/it]Searching:  17%|█▋        | 8/48 [00:09<00:46,  1.15s/it]Searching:  19%|█▉        | 9/48 [00:10<00:44,  1.14s/it]Searching:  21%|██        | 10/48 [00:11<00:43,  1.14s/it]Searching:  23%|██▎       | 11/48 [00:12<00:41,  1.13s/it]Searching:  25%|██▌       | 12/48 [00:14<00:41,  1.16s/it]Searching:  27%|██▋       | 13/48 [00:15<00:40,  1.16s/it]Searching:  29%|██▉       | 14/48 [00:16<00:39,  1.16s/it]Searching:  31%|███▏      | 15/48 [00:17<00:38,  1.16s/it]Searching:  33%|███▎      | 16/48 [00:18<00:36,  1.14s/it]Searching:  35%|███▌      | 17/48 [00:19<00:35,  1.15s/it]Searching:  38%|███▊      | 18/48 [00:21<00:34,  1.15s/it]Searching:  40%|███▉      | 19/48 [00:22<00:33,  1.15s/it]Searching:  42%|████▏     | 20/48 [00:23<00:31,  1.14s/it]Searching:  44%|████▍     | 21/48 [00:24<00:30,  1.13s/it]Searching:  46%|████▌     | 22/48 [00:25<00:29,  1.13s/it]Searching:  48%|████▊     | 23/48 [00:26<00:29,  1.16s/it]Searching:  50%|█████     | 24/48 [00:27<00:27,  1.15s/it]Searching:  52%|█████▏    | 25/48 [00:29<00:26,  1.14s/it]Searching:  54%|█████▍    | 26/48 [00:30<00:25,  1.15s/it]Searching:  56%|█████▋    | 27/48 [00:31<00:24,  1.17s/it]Searching:  58%|█████▊    | 28/48 [00:32<00:23,  1.18s/it]Searching:  60%|██████    | 29/48 [00:33<00:21,  1.15s/it]Searching:  62%|██████▎   | 30/48 [00:34<00:20,  1.14s/it]Searching:  65%|██████▍   | 31/48 [00:36<00:19,  1.15s/it]Searching:  67%|██████▋   | 32/48 [00:37<00:18,  1.16s/it]Searching:  69%|██████▉   | 33/48 [00:38<00:17,  1.15s/it]Searching:  71%|███████   | 34/48 [00:39<00:16,  1.15s/it]Searching:  73%|███████▎  | 35/48 [00:40<00:15,  1.19s/it]Searching:  75%|███████▌  | 36/48 [00:41<00:14,  1.17s/it]Searching:  77%|███████▋  | 37/48 [00:43<00:12,  1.17s/it]Searching:  79%|███████▉  | 38/48 [00:44<00:11,  1.17s/it]Searching:  81%|████████▏ | 39/48 [00:45<00:10,  1.19s/it]Searching:  83%|████████▎ | 40/48 [00:46<00:09,  1.22s/it]Searching:  85%|████████▌ | 41/48 [00:48<00:09,  1.30s/it]Searching:  88%|████████▊ | 42/48 [00:49<00:07,  1.33s/it]Searching:  90%|████████▉ | 43/48 [00:50<00:06,  1.31s/it]Searching:  92%|█████████▏| 44/48 [00:52<00:05,  1.32s/it]Searching:  94%|█████████▍| 45/48 [00:53<00:04,  1.34s/it]Searching:  96%|█████████▌| 46/48 [00:54<00:02,  1.32s/it]Searching:  98%|█████████▊| 47/48 [00:56<00:01,  1.29s/it]Searching: 100%|██████████| 48/48 [00:57<00:00,  1.29s/it]Searching: 100%|██████████| 48/48 [00:57<00:00,  1.20s/it]
+
+Step 4: 结果分析...
+================================================================================
+
+Top 10 Results (by combined score):
+------------------------------------------------------------------------------------------------------------------------
+Rank  Alpha     Threshold   Percentile  ID Acc      OOD Acc     AUROC       Combined    
+------------------------------------------------------------------------------------------------------------------------
+1     0.20      0.6603      0.95        0.7190      0.0011      0.5887      0.4228      
+2     0.20      0.6492      0.94        0.7155      0.0016      0.5895      0.4226      
+3     0.20      0.6851      0.96        0.7172      0.0013      0.5882      0.4219      
+4     0.20      0.7137      0.97        0.7160      0.0011      0.5888      0.4218      
+5     0.20      0.6102      0.92        0.7149      0.0016      0.5894      0.4216      
+6     0.20      0.8081      0.99        0.7184      0.0012      0.5878      0.4214      
+7     0.20      0.5598      0.90        0.7155      0.0015      0.5882      0.4214      
+8     0.20      0.7535      0.98        0.7160      0.0009      0.5874      0.4211      
+9     0.40      0.3837      0.92        0.7143      0.0016      0.5931      0.4016      
+10    0.40      0.3510      0.90        0.7195      0.0013      0.5904      0.4011      
+
+结果已保存到: ./outputs/hp_search_real
+
+最佳参数:
+  Alpha: 0.2
+  Threshold: 0.6603
+  Threshold Percentile: 0.95
+  ID Accuracy: 0.7190
+  OOD Accuracy: 0.0011
+  AUROC: 0.5887
+  Combined Score: 0.4228
+
+================================================================================
+超参数搜索完成!
+================================================================================
+
+最优参数:
+  Alpha (集成权重): 0.2
+  Threshold (OOD检测): 0.6603
+
+性能指标:
+  ID Accuracy: 0.7190
+  OOD Accuracy: 0.0011
+  AUROC: 0.5887
+  Combined Score: 0.4228

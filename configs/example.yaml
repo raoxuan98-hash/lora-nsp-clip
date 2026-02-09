@@ -1,0 +1,99 @@
+# CLIP持续学习实验配置示例
+
+# 实验基本信息
+name: "clip_continual_learning_example"
+output_dir: "./outputs/example"
+seed: 42
+device: "cuda"
+
+# 数据集根目录
+data_root: "/home/raoxuan/projects/data/X-TAIL/"
+
+# 数据集序列配置
+# 模式1（单任务联合训练）: 所有ID数据集作为一个任务
+# dataset_sequence:
+#   - ["caltech101", "flowers", "oxford_pets", "stanford_cars", "food101"]
+
+# 模式2（多任务增量学习）: 每个数据集作为一个独立任务
+dataset_sequence:
+  - ["aircraft"]
+  - ["caltech101"]
+  - ["dtd"]
+  - ["eurosat"]
+  - ["flowers"]
+  - ["food101"]
+  - ["mnist"]
+  - ["oxford_pets"]
+  - ["stanford_cars"]
+  - ["sun397"]
+
+# ID/OOD数据集划分（用于评估）
+id_datasets:
+  - "caltech101"
+  - "flowers"
+  - "oxford_pets"
+  - "stanford_cars"
+  - "food101"
+
+ood_datasets:
+  - "dtd"
+  - "eurosat"
+  - "mnist"
+  - "sun397"
+
+# 训练配置
+training:
+  enabled: true
+  num_iterations: 800
+  learning_rate: 1e-4
+  weight_decay: 3e-5
+  batch_size: 32
+  num_workers: 4
+  num_shots: 16
+  
+  # LoRA配置
+  lora:
+    rank: 4
+    type: "lora_nsp"  # 或 "lora_sgp"
+    nsp_eps: 0.05
+    nsp_weight: 0.02
+    weight_temp: 1.0
+    weight_kind: "log1p"
+    weight_p: 1.0
+  
+  # 知识蒸馏配置
+  distillation:
+    enabled: true
+    fd_weight: 1.0  # 特征蒸馏权重
+    cd_weight: 1.0  # 跨模态蒸馏权重
+    reference_dataset: "flickr8k"
+    reference_dataset_root: "/data1/open_datasets/flickr8k/"
+    reference_batch_size: 32
+
+# 推理配置
+inference:
+  cache_dir: "./cache"
+  max_num_per_test_dataset: 1000
+  
+  # 集成分类器配置
+  ensemble:
+    alpha: 0.5  # 集成权重，0=纯零样本，1=纯LR-RGDA
+  
+  # OOD检测配置
+  ood_detection:
+    enabled: true
+    threshold: 0.5
+    recall_target: 0.95
+  
+  # LR-RGDA分类器配置
+  lr_rgda:
+    rank: 10
+    reg: 1e-4
+
+# 评估配置
+evaluation:
+  metrics:
+    - "accuracy"
+    - "auc"
+    - "f1"
+  save_predictions: false

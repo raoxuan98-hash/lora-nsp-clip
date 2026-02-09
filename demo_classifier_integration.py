@@ -1517,8 +1517,7 @@ plt.axhline(y=float(zeroshot_result_mixed['overall_accuracy']), color='#9467bd',
              linewidth=2, alpha=0.6, label=f'Zero-shot Only (Mixed): {zeroshot_result_mixed["overall_accuracy"]:.4f}')
 
 # 标记最佳 Alpha
-plt.axvline(x=best_alpha, color='#ff7f0e', linestyle=':', linewidth=2, alpha=0.8,
-             label=f'Best Alpha: {best_alpha:.2f}')
+plt.axvline(x=best_alpha, color='#ff7f0e', linestyle=':', linewidth=2, alpha=0.8, label=f'Best Alpha: {best_alpha:.2f}')
 
 # 计算并标注性能改进
 best_id_acc = ensemble_results_id[best_alpha]['accuracy']
@@ -1588,5 +1587,4 @@ with open('ensemble_classifier_results.json', 'w', encoding='utf-8') as f:
     json.dump(results_to_save, f, ensure_ascii=False, indent=4)
 
 print("\n结果已保存到 'ensemble_classifier_results.json'")
-
 # %%

@@ -1,0 +1,135 @@
+# =============================================================================
+# LADA 项目配置示例
+# =============================================================================
+#
+# 使用方法:
+#   from configs import ConfigManager
+#   config = ConfigManager("configs/example.yaml")
+#
+# 或者从代码中加载:
+#   config = ConfigManager({
+#       "model": {"clip_variant": "CLIP-ViT-B/16"},
+#       "training": {"lr": 0.001}
+#   })
+
+# =============================================================================
+# 实验配置
+# =============================================================================
+experiment:
+  name: "LADA-TAIL-Experiment"
+  description: "TAIL benchmark experiment with LoRA-NSP"
+  tags: ["TAIL", "LoRA-NSP", "CLIP"]
+  version: "1.0.0"
+
+# =============================================================================
+# 模型配置
+# =============================================================================
+model:
+  # CLIP 模型设置
+  clip_variant: "CLIP-ViT-B/16"  # 可选: CLIP-ViT-B/32, CLIP-ViT-L/14
+  resolution: 224
+  
+  # 分类器配置
+  classifier_type: "linear"  # 可选: linear, gaussian, ncm, adaptive
+  use_adaptive_classifier: false
+  
+  # LoRA-NSP 参数
+  lora_k: 16              # lambda_1 in paper
+  prototype_k: 4          # lambda_2 in paper
+  image_prototypes_weight_coef: 64.0
+  
+  # PEFT 方法配置
+  peft_method: "adaptformer"  # 可选: none, full, lora, adapter, adaptformer
+  peft_dim: 16               # 适配器/LoRA 维度
+  
+  # 微调选项
+  tune_visual: true
+  tune_text: true
+
+# =============================================================================
+# 训练配置
+# =============================================================================
+training:
+  # 基本训练参数
+  num_epochs: 20
+  batch_size: 64
+  
+  # 优化器设置
+  optimizer: "sgd"  # 可选: sgd, adam, adamw
+  lr: 0.001
+  momentum: 0.9
+  weight_decay: 0.0005
+  
+  # 学习率调度
+  lr_scheduler: "cosine"  # 可选: step, cosine, plateau, none
+  lr_step_size: 30
+  lr_gamma: 0.1
+  warmup_epochs: 0
+  
+  # 损失函数
+  loss_type: "CE"  # 可选: CE, focal, label_smooth
+  label_smoothing: 0.0
+  
+  # 训练选项
+  grad_clip: null
+  accumulate_grad_batches: 1
+
+# =============================================================================
+# 数据配置
+# =============================================================================
+data:
+  # 数据集序列
+  # 模式1 - 联合训练 (单任务): [["dataset_a", "dataset_b", "dataset_c"]]
+  # 模式2 - 增量学习 (多任务): [["dataset_a"], ["dataset_b"], ["dataset_c"]]
+  dataset_sequence:
+    - ["aircraft", "caltech101", "dtd", "eurosat", "flowers", 
+       "food101", "mnist", "oxford_pets", "stanford_cars", "sun397"]
+  
+  root: "/home/raoxuan/projects/data/X-TAIL/"
+  num_shots: 16  # -1 表示使用全部数据
+  
+  # 数据增强
+  augment: true
+  random_crop: true
+  random_horizontal_flip: true
+  normalize: true
+  
+  # 数据加载
+  num_workers: 8
+  pin_memory: true
+  drop_last: false
+
+# =============================================================================
+# Pipeline 配置
+# =============================================================================
+pipeline:
+  mode: "train_eval"  # 可选: train, eval, train_eval, demo
+  
+  # 零样本学习
+  zero_shot: false
+  
+  # 继续训练
+  continue_train: true
+  continue_train_first: false
+  
+  # 评估设置
+  eval_frequency: 1
+  save_best_only: true
+  save_frequency: 1
+  
+  # 输出设置
+  output_dir: null
+  model_dir: null
+  log_dir: null
+  print_freq: 10
+  
+  # 系统设置
+  seed: 0
+  deterministic: true
+  gpu: 0
+  prec: "amp"  # 可选: fp16, fp32, amp
+
+# =============================================================================
+# 额外配置 (向后兼容)
+# =============================================================================
+extra: {}
